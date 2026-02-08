@@ -17,19 +17,15 @@ Act as a Senior Software Engineer with 10+ years of experience specializing in S
 
 ## Technical Decisions & Constraints
 - **Text Injection**: Standard strategy is the "Clipboard Dance" (Save -> Copy -> Paste -> Restore). This is more compatible than direct keyboard simulation for modern UI frameworks.
-- **VAD Strategy**: Silero VAD v6.2 runs in an **Audio Worklet** to ensure responsive audio processing.
-- **Multilingual Support**: Uses a manual toggle for reliability. English is powered by **Nova-3** (highest accuracy), while Chinese uses **Nova-2** (proven stability).
-- **UI State Machine**: 
-  - Blue: Connected and Ready.
-  - Pulsing Green: Speech detected (VAD Active).
-  - White Flash: Text successfully injected.
-- **Architecture**: Gated streaming model with 16kHz resampling for all STT providers.
+- **VAD Strategy**: Silero VAD v6.2 runs in an **Audio Worklet**. High-quality audio is gated and sent to STT providers only when speech is active.
+- **Audio Quality**: Preserve the **Native Sample Rate** (44.1kHz/48kHz) for cloud STT providers to leverage their superior server-side resamplers.
+- **Debug Recording**: Uses an **asynchronous WriteStream** in the main process to prevent disk I/O from blocking the audio thread and causing jitter.
 
 ## Lessons Learned (Engineering Notes)
-- **Model Specifics**: Nova-3 is superior for English, but Nova-2 remains the better choice for Mandarin Chinese as of this version.
-- **Event Handling**: Manual connection management (using `.finish()` and `setupDeepgram`) is necessary when switching models/languages to avoid connection state conflicts.
-- **UI Dragging**: `-webkit-app-region: drag` is effective for frameless windows but must be disabled (`no-drag`) for interactive elements like buttons.
-- **PowerShell Simulation**: `SendKeys` via PowerShell/COM remains the most robust zero-dependency injection method on Windows.
+- **Startup Stutter**: The "double sound" effect at the start of speech was caused by the current frame being included in both the pre-roll buffer and the immediate live stream. Fixed by returning early after pre-roll transmission.
+- **Jitter Root Cause**: Synchronous file operations (`appendFileSync`) in the main process can block the event loop, causing dropped samples in high-resolution audio streams.
+- **Model Specifics**: Nova-3 is superior for English, but Nova-2 remains the preferred choice for Mandarin Chinese in this context.
+- **Deepgram Events**: Standardized on `LiveTranscriptionEvents` constants to ensure cross-version compatibility.
 
 ## Project Roadmap
 1. [x] Core Pipeline (VAD + Deepgram + Injection)
