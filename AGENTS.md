@@ -23,9 +23,11 @@ Act as a Senior Software Engineer with 10+ years of experience specializing in S
 
 ## Lessons Learned (Engineering Notes)
 - **Deepgram SDK v4+**: Event names are **lowercase** (`transcript`, `metadata`, `open`). Using capitalized names (like `Transcript`) will result in silent failures.
-- **Data Transmission**: Sending `ArrayBuffer` (`int16Buffer.buffer`) is more reliable for WebSocket transmission in Electron than sending TypedArrays directly.
-- **Single Instance**: Electron apps for background utilities must implement `app.requestSingleInstanceLock()` to prevent duplicate microphone access and resource conflicts.
-- **PowerShell Simulation**: `SendKeys` via PowerShell/COM is a reliable way to trigger `Ctrl+V` without requiring heavy native dependencies like `robotjs`.
+- **Audio Resampling**: Forcing a standard `16000` sample rate for both VAD and STT improves stability and reduces cloud processing overhead.
+- **Connection Robustness**: Implemented a recursive `setupDeepgram` wrapper with a 3s timeout to handle inevitable WebSocket closures during idle periods.
+- **Data Transmission**: Sending `Int16Array` objects directly to `dgConnection.send()` is compatible and efficient for the current SDK version.
+- **Single Instance**: Electron apps for background utilities must implement `app.requestSingleInstanceLock()` to prevent duplicate microphone access.
+- **PowerShell Simulation**: `SendKeys` via PowerShell/COM is a reliable way to trigger `Ctrl+V` without requiring heavy native dependencies.
 
 ## Project Roadmap
 1. [x] Core Pipeline (VAD + Deepgram + Injection)

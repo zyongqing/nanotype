@@ -59,54 +59,60 @@ async function init() {
 
     const audioContext = new AudioContext(); // System default rate
     if (audioContext.state === 'suspended') await audioContext.resume();
-    const sampleRate = audioContext.sampleRate;
-    console.log(`Audio Context Sample Rate: ${sampleRate} Hz`);
+    const systemSampleRate = audioContext.sampleRate;
+    console.log(`System Sample Rate: ${systemSampleRate} Hz`);
 
     const source = audioContext.createMediaStreamSource(stream);
 
     deepgram = createClient(apiKey);
-    dgConnection = deepgram.listen.live({
-      model: 'nova-2',
-      language: 'en-US',
-      smart_format: true,
-      encoding: 'linear16',
-      sample_rate: sampleRate,
-      channels: 1,
-      interim_results: true,
-      no_delay: true,
-      endpointing: 300,
-    });
 
-    dgConnection.on(LiveTranscriptionEvents.Open, () => console.log('Deepgram Connection OPENED'));
-    dgConnection.on(LiveTranscriptionEvents.Error, (e: any) =>
-      console.error('Deepgram Connection ERROR:', e)
-    );
-    dgConnection.on(LiveTranscriptionEvents.Close, (e: any) =>
-      console.log('Deepgram Connection CLOSED', e)
-    );
-    dgConnection.on(LiveTranscriptionEvents.Metadata, (data: any) =>
-      console.log('Deepgram Metadata:', data)
-    );
+    const setupDeepgram = () => {
+      console.log('Connecting to Deepgram...');
+      dgConnection = deepgram.listen.live({
+        model: 'nova-2',
+        language: 'en-US',
+        smart_format: true,
+        encoding: 'linear16',
+        sample_rate: 16000,
+        channels: 1,
+        interim_results: true,
+        no_delay: true,
+      });
 
-    dgConnection.on(LiveTranscriptionEvents.Transcript, (data: any) => {
-      // Log all incoming messages
-      console.log('DG Message Received:', data);
+      dgConnection.on(LiveTranscriptionEvents.Open, () =>
+        console.log('Deepgram Connection OPENED')
+      );
+      dgConnection.on(LiveTranscriptionEvents.Error, (e: any) =>
+        console.error('Deepgram Connection ERROR:', e)
+      );
+      dgConnection.on(LiveTranscriptionEvents.Close, (e: any) => {
+        console.log('Deepgram Connection CLOSED. Reconnecting in 3s...', e);
+        setTimeout(setupDeepgram, 3000);
+      });
+      dgConnection.on(LiveTranscriptionEvents.Metadata, (data: any) =>
+        console.log('Deepgram Metadata:', data)
+      );
 
-      const transcript = data.channel?.alternatives?.[0]?.transcript;
-      if (transcript && transcript.trim().length > 0) {
-        console.log(`Transcript: "${transcript}" (Final: ${data.is_final})`);
-        transcriptDiv.innerText = transcript;
+      dgConnection.on(LiveTranscriptionEvents.Transcript, (data: any) => {
+        console.log('DG Result:', data);
+        const transcript = data.channel?.alternatives?.[0]?.transcript;
+        if (transcript && transcript.trim().length > 0) {
+          console.log(`Transcript: "${transcript}" (Final: ${data.is_final})`);
+          transcriptDiv.innerText = transcript;
 
-        if (data.is_final) {
-          console.log(`Injecting: "${transcript}"`);
-          statusIndicator.style.backgroundColor = '#00ff00';
-          setTimeout(() => (statusIndicator.style.backgroundColor = ''), 200);
-          (window as any).electronAPI.injectText(transcript + ' ');
+          if (data.is_final) {
+            console.log(`Injecting: "${transcript}"`);
+            statusIndicator.style.backgroundColor = '#00ff00';
+            setTimeout(() => (statusIndicator.style.backgroundColor = ''), 200);
+            (window as any).electronAPI.injectText(transcript + ' ');
+          }
+        } else {
+          console.log('Empty transcript received');
         }
-      } else {
-        console.log('Empty transcript received');
-      }
-    });
+      });
+    };
+
+    setupDeepgram();
 
     vad = new VAD();
     await vad.init('/silero_vad_v6.2.onnx');
@@ -125,25 +131,14 @@ async function init() {
     const preRollBuffer: Int16Array[] = [];
     const PRE_ROLL_CHUNKS = 10;
 
-    const targetVadRate = 16000;
-    const ratio = sampleRate / targetVadRate;
+    const targetRate = 16000;
+    const ratio = systemSampleRate / targetRate;
     let vadAccumulator: Float32Array = new Float32Array(0);
 
     workletNode.port.onmessage = async (event) => {
-      const audioFrame = event.data; // Float32Array
+      const audioFrame = event.data; // Float32Array (System Rate)
 
-      // 1. Prepare for Deepgram (Int16)
-      const int16Buffer = new Int16Array(audioFrame.length);
-      for (let i = 0; i < audioFrame.length; i++) {
-        // Simple clamp and convert
-        int16Buffer[i] = Math.max(-1, Math.min(1, audioFrame[i])) * 0x7fff;
-      }
-
-      // Ring Buffer
-      preRollBuffer.push(int16Buffer);
-      if (preRollBuffer.length > PRE_ROLL_CHUNKS) preRollBuffer.shift();
-
-      // 2. Resample for VAD
+      // 1. Resample to 16kHz for both VAD and Deepgram
       const outputLength = Math.floor(audioFrame.length / ratio);
       const resampledFrame = new Float32Array(outputLength);
       for (let i = 0; i < outputLength; i++) {
@@ -153,7 +148,17 @@ async function init() {
         }
       }
 
-      // VAD Accumulator
+      // 2. Prepare Int16 buffer for Deepgram from resampled frame
+      const int16Buffer = new Int16Array(resampledFrame.length);
+      for (let i = 0; i < resampledFrame.length; i++) {
+        int16Buffer[i] = Math.max(-1, Math.min(1, resampledFrame[i])) * 0x7fff;
+      }
+
+      // Ring Buffer (Keep it in Int16 for efficiency)
+      preRollBuffer.push(int16Buffer);
+      if (preRollBuffer.length > PRE_ROLL_CHUNKS) preRollBuffer.shift();
+
+      // 3. VAD Accumulator
       const newAcc = new Float32Array(vadAccumulator.length + resampledFrame.length);
       newAcc.set(vadAccumulator);
       newAcc.set(resampledFrame, vadAccumulator.length);
@@ -189,7 +194,7 @@ async function init() {
                 offset += chunk.length;
               }
               console.log(`Sending pre-roll: ${combined.byteLength} bytes`);
-              dgConnection.send(combined.buffer);
+              dgConnection.send(combined);
             }
           } else {
             console.warn('Deepgram NOT ready for pre-roll. State:', dgConnection.getReadyState());
@@ -206,7 +211,7 @@ async function init() {
       }
 
       if (isSpeaking && dgConnection.getReadyState() === 1) {
-        dgConnection.send(int16Buffer.buffer);
+        dgConnection.send(int16Buffer);
         // Debug: Save audio
         (window as any).electronAPI.saveAudioChunk(int16Buffer.buffer);
       }
