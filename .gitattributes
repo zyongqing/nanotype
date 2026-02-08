@@ -1,0 +1,17 @@
+# Set default behavior to automatically normalize line endings.
+* text=auto
+
+# Force LF for all shell scripts and source files to ensure consistency in the repo.
+*.ts text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+
+# Explicitly declare binary files that should not be normalized.
+*.onnx binary
+*.wasm binary
+*.wav binary
+*.ico binary
+*.png binary
+*.jpg binary

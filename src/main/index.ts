@@ -1,0 +1,163 @@
+import { app, BrowserWindow, shell, ipcMain, clipboard, systemPreferences } from 'electron';
+import { join } from 'path';
+import { electronApp, optimizer, is } from '@electron-toolkit/utils';
+import * as dotenv from 'dotenv';
+import { exec } from 'child_process';
+
+dotenv.config();
+
+function createWindow(): void {
+  // Create the browser window.
+  const mainWindow = new BrowserWindow({
+    width: 900,
+    height: 670,
+    show: false,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+    },
+  });
+
+  mainWindow.on('ready-to-show', () => {
+    mainWindow.show();
+  });
+
+  mainWindow.webContents.setWindowOpenHandler((details) => {
+    shell.openExternal(details.url);
+    return { action: 'deny' };
+  });
+
+  // HMR for renderer base on electron-vite cli.
+  // Load the remote URL for development or the local html file for production.
+  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
+    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL']);
+  } else {
+    mainWindow.loadFile(join(__dirname, '../renderer/index.html'));
+  }
+}
+
+const gotTheLock = app.requestSingleInstanceLock();
+
+if (!gotTheLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const mainWindow = BrowserWindow.getAllWindows()[0];
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+
+  app.whenReady().then(async () => {
+    // Set app user model id for windows
+    electronApp.setAppUserModelId('com.electron');
+
+    if (process.platform === 'darwin') {
+      await systemPreferences.askForMediaAccess('microphone');
+    }
+
+    // Default open or close DevTools by F12 in development
+    // and ignore CommandOrControl + R in production.
+    // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
+    app.on('browser-window-created', (_, window) => {
+      optimizer.watchWindowShortcuts(window);
+    });
+
+    ipcMain.handle('get-api-key', () => process.env.DEEPGRAM_API_KEY);
+
+    ipcMain.handle('inject-text', async (_, text: string) => {
+      console.log(`[Main] Attempting to inject text: "${text}"`);
+      const oldText = clipboard.readText();
+      clipboard.writeText(text);
+      console.log(`[Main] Clipboard now contains: "${clipboard.readText()}"`);
+
+      // Using WScript.Shell via PowerShell as it's often more reliable in some environments
+      const command = `powershell -Command "$wshell = New-Object -ComObject WScript.Shell; $wshell.SendKeys('^v')"`;
+
+      exec(command, (error, stdout, stderr) => {
+        if (error) {
+          console.error(`[Main] Error injecting text: ${error}`);
+          return;
+        }
+        if (stderr) {
+          console.warn(`[Main] PowerShell stderr: ${stderr}`);
+        }
+
+        // Small delay before restoring clipboard
+        setTimeout(() => {
+          clipboard.writeText(oldText);
+          console.log(`[Main] Text injection complete and clipboard restored.`);
+        }, 500);
+      });
+    });
+
+    // Debug: Save audio chunks to WAV
+    const fs = require('fs');
+    const debugWavPath = join(app.getPath('userData'), 'debug_audio.wav');
+
+    // Simple WAV Header Writer
+    function writeWavHeader(sampleRate: number) {
+      const buffer = Buffer.alloc(44);
+      // RIFF chunk
+      buffer.write('RIFF', 0);
+      buffer.writeUInt32LE(0, 4); // File size (placeholder)
+      buffer.write('WAVE', 8);
+      // fmt sub-chunk
+      buffer.write('fmt ', 12);
+      buffer.writeUInt32LE(16, 16); // Subchunk1Size
+      buffer.writeUInt16LE(1, 20); // AudioFormat (PCM)
+      buffer.writeUInt16LE(1, 22); // NumChannels (Mono)
+      buffer.writeUInt32LE(sampleRate, 24); // SampleRate
+      buffer.writeUInt32LE(sampleRate * 2, 28); // ByteRate (SampleRate * NumChannels * BitsPerSample/8)
+      buffer.writeUInt16LE(2, 32); // BlockAlign
+      buffer.writeUInt16LE(16, 34); // BitsPerSample
+      // data sub-chunk
+      buffer.write('data', 36);
+      buffer.writeUInt32LE(0, 40); // Subchunk2Size (placeholder)
+      return buffer;
+    }
+
+    // Initialize WAV file on startup
+    // Note: We blindly assume 44100 or 48000 here for the header.
+    // Ideally renderer tells us, but let's assume 48000 for standard mic.
+    // If it plays slow/fast, we know the mismatch.
+    const wavHeader = writeWavHeader(48000);
+    fs.writeFileSync(debugWavPath, wavHeader);
+
+    ipcMain.on('save-audio-chunk', (_, buffer) => {
+      fs.appendFileSync(debugWavPath, Buffer.from(buffer));
+      // Update sizes in header (inefficient but works for debug)
+      const fd = fs.openSync(debugWavPath, 'r+');
+      const stats = fs.statSync(debugWavPath);
+      const fileSize = stats.size;
+      const dataSize = fileSize - 44;
+      const sizeBuff = Buffer.alloc(4);
+
+      // RIFF Chunk Size
+      sizeBuff.writeUInt32LE(fileSize - 8, 0);
+      fs.writeSync(fd, sizeBuff, 0, 4, 4);
+
+      // Data Subchunk Size
+      sizeBuff.writeUInt32LE(dataSize, 0);
+      fs.writeSync(fd, sizeBuff, 0, 4, 40);
+
+      fs.closeSync(fd);
+    });
+
+    createWindow();
+
+    app.on('activate', function () {
+      // On macOS it's common to re-create a window in the app when the
+      // dock icon is clicked and there are no other windows open.
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+}
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
