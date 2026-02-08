@@ -22,16 +22,54 @@
         border-radius: 50%;
         background-color: #444;
         margin-bottom: 20px;
-        transition: background-color 0.3s;
+        transition: all 0.2s ease;
+      }
+      .indicator.ready {
+        background-color: #007bff;
+        box-shadow: 0 0 10px #007bff;
       }
       .indicator.listening {
-        background-color: #ff4444;
-        box-shadow: 0 0 20px #ff4444;
+        background-color: #28a745;
+        box-shadow: 0 0 20px #28a745;
+        animation: pulse 1.5s infinite;
+      }
+      @keyframes pulse {
+        0% {
+          transform: scale(1);
+          opacity: 1;
+        }
+        50% {
+          transform: scale(1.05);
+          opacity: 0.8;
+        }
+        100% {
+          transform: scale(1);
+          opacity: 1;
+        }
+      }
+      .controls {
+        margin-bottom: 20px;
+      }
+      button {
+        background: #444;
+        color: white;
+        border: none;
+        padding: 8px 16px;
+        margin: 0 5px;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      button.active {
+        background: #007bff;
       }
     </style>
   </head>
   <body>
     <div id="status" class="indicator"></div>
+    <div class="controls">
+      <button id="btn-en" class="active">EN (Nova-3)</button>
+      <button id="btn-zh">ZH (Nova-2)</button>
+    </div>
     <div id="transcript">Waiting for voice...</div>
     <script type="module" src="./index.ts"></script>
   </body>

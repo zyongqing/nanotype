@@ -3,10 +3,15 @@ import { createClient, LiveTranscriptionEvents } from '@deepgram/sdk';
 
 const statusIndicator = document.getElementById('status')!;
 const transcriptDiv = document.getElementById('transcript')!;
+const btnEn = document.getElementById('btn-en')!;
+const btnZh = document.getElementById('btn-zh')!;
 
 let vad: VAD;
 let deepgram: any;
 let dgConnection: any;
+
+let currentLanguage = 'en-US';
+let currentModel = 'nova-3';
 
 const workletCode = `
 class AudioProcessor extends AudioWorkletProcessor {
@@ -67,10 +72,10 @@ async function init() {
     deepgram = createClient(apiKey);
 
     const setupDeepgram = () => {
-      console.log('Connecting to Deepgram...');
+      console.log(`Connecting to Deepgram (${currentLanguage}/${currentModel})...`);
       dgConnection = deepgram.listen.live({
-        model: 'nova-2',
-        language: 'en-US',
+        model: currentModel,
+        language: currentLanguage,
         smart_format: true,
         encoding: 'linear16',
         sample_rate: 16000,
@@ -79,15 +84,21 @@ async function init() {
         no_delay: true,
       });
 
-      dgConnection.on(LiveTranscriptionEvents.Open, () =>
-        console.log('Deepgram Connection OPENED')
-      );
-      dgConnection.on(LiveTranscriptionEvents.Error, (e: any) =>
-        console.error('Deepgram Connection ERROR:', e)
-      );
+      dgConnection.on(LiveTranscriptionEvents.Open, () => {
+        console.log('Deepgram Connection OPENED');
+        statusIndicator.classList.add('ready');
+      });
+      dgConnection.on(LiveTranscriptionEvents.Error, (e: any) => {
+        console.error('Deepgram Connection ERROR:', e);
+        statusIndicator.classList.remove('ready', 'listening');
+      });
       dgConnection.on(LiveTranscriptionEvents.Close, (e: any) => {
-        console.log('Deepgram Connection CLOSED. Reconnecting in 3s...', e);
-        setTimeout(setupDeepgram, 3000);
+        console.log('Deepgram Connection CLOSED.', e);
+        statusIndicator.classList.remove('ready', 'listening');
+        if (e.code !== 1000 && e.code !== 1001) {
+          console.log('Reconnecting in 3s...');
+          setTimeout(setupDeepgram, 3000);
+        }
       });
       dgConnection.on(LiveTranscriptionEvents.Metadata, (data: any) =>
         console.log('Deepgram Metadata:', data)
@@ -102,8 +113,13 @@ async function init() {
 
           if (data.is_final) {
             console.log(`Injecting: "${transcript}"`);
-            statusIndicator.style.backgroundColor = '#00ff00';
-            setTimeout(() => (statusIndicator.style.backgroundColor = ''), 200);
+            // Flash white on injection
+            statusIndicator.style.backgroundColor = '#ffffff';
+            statusIndicator.style.boxShadow = '0 0 30px #ffffff';
+            setTimeout(() => {
+              statusIndicator.style.backgroundColor = '';
+              statusIndicator.style.boxShadow = '';
+            }, 150);
             (window as any).electronAPI.injectText(transcript + ' ');
           }
         } else {
@@ -111,6 +127,27 @@ async function init() {
         }
       });
     };
+
+    const switchLanguage = (lang: string, model: string) => {
+      if (currentLanguage === lang) return;
+      console.log(`Switching to ${lang}...`);
+      currentLanguage = lang;
+      currentModel = model;
+
+      // Update UI
+      btnEn.classList.toggle('active', lang === 'en-US');
+      btnZh.classList.toggle('active', lang === 'zh-CN');
+
+      // Close current connection and restart
+      if (dgConnection) {
+        // We use a standard close code to avoid the auto-reconnect loop
+        dgConnection.finish();
+      }
+      setupDeepgram();
+    };
+
+    btnEn.addEventListener('click', () => switchLanguage('en-US', 'nova-3'));
+    btnZh.addEventListener('click', () => switchLanguage('zh-CN', 'nova-2'));
 
     setupDeepgram();
 
