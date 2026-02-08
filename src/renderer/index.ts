@@ -6,8 +6,10 @@ const transcriptDiv = document.getElementById('transcript')!;
 const btnEn = document.getElementById('btn-en')!;
 const btnZh = document.getElementById('btn-zh')!;
 const btnSmart = document.getElementById('btn-smart')!;
+const smartStatus = document.getElementById('smart-status')!;
 const ghostText = document.getElementById('ghost-text')!;
 const orbContainer = document.getElementById('orb-container')!;
+const orbWrapper = document.getElementById('orb-wrapper')!;
 
 let vad: VAD;
 let deepgram: any;
@@ -25,6 +27,7 @@ let lastInjectedTime = 0;
 let isRefining = false;
 let nextSequenceId = 0;
 let nextIdToInject = 0;
+let isSpeaking = false;
 const injectionMap = new Map<number, { text: string; turnaround: number }>();
 const pendingUtterances = new Map<number, string>(); // To track current UI state of all sentences
 
@@ -38,7 +41,9 @@ const pollCaret = async () => {
   }
   try {
     const pos = await (window as any).electronAPI.getCaretPosition();
-    if (pos && pos.x > 0 && pos.y > 0) {
+    // Safety check for Infinity/NaN
+    if (pos && isFinite(pos.x) && isFinite(pos.y)) {
+      if (!lastCaretPos) console.log('Caret Found:', pos);
       lastCaretPos = pos;
       // Update Ghost Text position in real-time if it is visible
       if (parseFloat(ghostText.style.opacity) > 0) {
@@ -47,18 +52,23 @@ const pollCaret = async () => {
       }
     }
   } catch (__e) {
-    // Ignore poll errors
+    console.error('Caret poll IPC error:', __e);
   }
   pollTimeout = setTimeout(pollCaret, 150); // Faster polling for stickier tracking
 };
 
 const updateGhostTextUI = () => {
   if (pendingUtterances.size === 0) {
-    hideGhostText(1000); // Hide after a delay when empty
+    if (!isSpeaking) {
+      hideGhostText(300); // Faster hide when done
+    } else {
+      // If we are still speaking but queue is empty,
+      // we might have cleared a previous final sentence.
+      // We should probably show nothing or the current interim.
+    }
     return;
   }
 
-  // Build a multi-line or combined preview of all pending work
   const sortedIds = Array.from(pendingUtterances.keys()).sort((a, b) => a - b);
   const preview = sortedIds.map((id) => pendingUtterances.get(id)).join(' ... ');
 
@@ -66,11 +76,10 @@ const updateGhostTextUI = () => {
 };
 
 const processInjectionSequence = async () => {
-  // Check if the next item in the sequence is ready
   while (injectionMap.has(nextIdToInject)) {
     const { text, turnaround } = injectionMap.get(nextIdToInject)!;
     injectionMap.delete(nextIdToInject);
-    pendingUtterances.delete(nextIdToInject); // Remove from UI tracking
+    pendingUtterances.delete(nextIdToInject);
 
     console.log(`[Sequence] Injecting ID ${nextIdToInject}. Total Turnaround: ${turnaround}ms`);
     await (window as any).electronAPI.injectText(text + ' ');
@@ -78,25 +87,23 @@ const processInjectionSequence = async () => {
     nextIdToInject++;
     pollCaret();
   }
-  updateGhostTextUI(); // This will trigger hideGhostText if empty
+  updateGhostTextUI();
 };
 
 const showGhostText = (text: string) => {
   if (ghostTextTimeout) clearTimeout(ghostTextTimeout);
 
-  // 1. Show instantly at last known position for zero-latency feedback
+  ghostText.style.opacity = '1';
+  ghostText.innerText = text;
+
   if (lastCaretPos) {
     ghostText.style.left = `${lastCaretPos.x / scaleFactor}px`;
     ghostText.style.top = `${lastCaretPos.y / scaleFactor}px`;
   }
-  ghostText.style.opacity = '1';
-  ghostText.innerText = text;
 
-  // 2. Refine position in background to prevent blocking the UI
   (window as any).electronAPI.getCaretPosition().then((pos: any) => {
     if (pos && pos.x > 0 && pos.y > 0) {
       lastCaretPos = pos;
-      // ONLY update if it's still visible
       if (parseFloat(ghostText.style.opacity) > 0) {
         ghostText.style.left = `${pos.x / scaleFactor}px`;
         ghostText.style.top = `${pos.y / scaleFactor}px`;
@@ -112,6 +119,10 @@ const hideGhostText = (delay = 0) => {
   if (ghostTextTimeout) clearTimeout(ghostTextTimeout);
   ghostTextTimeout = setTimeout(() => {
     ghostText.style.opacity = '0';
+    // Clear text after fade out
+    setTimeout(() => {
+      if (parseFloat(ghostText.style.opacity) === 0) ghostText.innerText = '';
+    }, 300);
   }, delay);
 };
 
@@ -153,6 +164,7 @@ registerProcessor('audio-processor', AudioProcessor);
 
 async function init() {
   console.log('Initializing audio pipeline (System Rate + Resampling + Debug)...');
+  pollCaret(); // Start tracking cursor position immediately
   try {
     scaleFactor = await (window as any).electronAPI.getScaleFactor();
     console.log(`DPI Scale Factor: ${scaleFactor}`);
@@ -288,8 +300,6 @@ async function init() {
               statusIndicator.style.boxShadow = '';
             }, 150);
 
-            // Refinement Logic (Parallel)
-
             if (isSmartMode) {
               (async () => {
                 isRefining = true;
@@ -297,7 +307,14 @@ async function init() {
                 try {
                   const llmStart = Date.now();
 
-                  const resultObj = await (window as any).electronAPI.refineText(transcript);
+                  // Fetch OS Context right before LLM call
+
+                  const context = await (window as any).electronAPI.getContext();
+
+                  const resultObj = await (window as any).electronAPI.refineText(
+                    transcript,
+                    context
+                  );
 
                   const duration = Date.now() - llmStart;
 
@@ -362,11 +379,19 @@ async function init() {
 
     btnEn.addEventListener('click', () => switchLanguage('en-US', 'nova-3'));
     btnZh.addEventListener('click', () => switchLanguage('zh-CN', 'nova-2'));
-    btnSmart.addEventListener('click', () => {
+    btnSmart.onmousedown = (e) => {
+      e.stopPropagation();
       isSmartMode = !isSmartMode;
       btnSmart.classList.toggle('active', isSmartMode);
-      console.log(`Smart Mode: ${isSmartMode ? 'ON' : 'OFF'}`);
-    });
+      orbWrapper.classList.toggle('smart-active', isSmartMode);
+      smartStatus.innerText = `Smart: ${isSmartMode ? 'ON' : 'OFF'}`;
+      smartStatus.style.color = isSmartMode ? '#33aaff' : '#888';
+      console.log(`🧠 Smart Mode: ${isSmartMode ? 'ON' : 'OFF'}`);
+
+      // Visual feedback to force a renderer tick
+      statusIndicator.style.transform = 'scale(1.2)';
+      setTimeout(() => (statusIndicator.style.transform = ''), 100);
+    };
 
     setupDeepgram();
 
@@ -381,7 +406,6 @@ async function init() {
     source.connect(workletNode);
     workletNode.connect(audioContext.destination);
 
-    let isSpeaking = false;
     let hangoverTimeout: any = null;
 
     const preRollBuffer: Int16Array[] = [];
@@ -534,14 +558,12 @@ async function init() {
 
           hangoverTimeout = null;
 
-          hideGhostText(1000); // Wait 1s before fading out
-        }, 1500);
+          hideGhostText(300); // Faster hide
+        }, 1000);
       }
 
       if (isSpeaking && dgConnection.getReadyState() === 1) {
         dgConnection.send(highQualInt16);
-
-        // Debug: Save audio
 
         (window as any).electronAPI.saveAudioChunk(highQualInt16.buffer, systemSampleRate);
       }
@@ -562,6 +584,7 @@ async function init() {
         hideGhostText();
       } else {
         transcriptDiv.innerText = 'Resumed! Ready...';
+
         pollCaret();
       }
     });
@@ -569,6 +592,7 @@ async function init() {
     pollCaret();
   } catch (error: any) {
     console.error('Initialization failed:', error);
+
     transcriptDiv.innerText = 'Initialization failed: ' + error.message;
   }
 }

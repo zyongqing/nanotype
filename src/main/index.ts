@@ -13,7 +13,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils';
 import * as dotenv from 'dotenv';
 import { exec } from 'child_process';
 import * as fs from 'fs';
-import { getCaretPosition } from './windows-interop';
+import { getCaretPosition, getContext } from './windows-interop';
 import { GoogleGenAI } from '@google/genai';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 
@@ -68,7 +68,7 @@ function createWindow(): void {
     },
   });
 
-  // Make the window click-through by default
+  // Make the window click-through by default, but allow hover detection
   mainWindow.setIgnoreMouseEvents(true, { forward: true });
 
   ipcMain.on('set-ignore-mouse', (_, ignore: boolean) => {
@@ -140,13 +140,27 @@ if (!gotTheLock) {
       return screen.getPrimaryDisplay().scaleFactor;
     });
 
-    ipcMain.handle('refine-text', async (_, text: string) => {
+    ipcMain.handle('refine-text', async (_, { text, context }) => {
       if (!genAI) return { text, error: 'No Model' };
       try {
+        const fullPrompt = context
+          ? `CONTEXT:\n"""\n${context}\n"""\n\nUSER_INPUT: "${text}"`
+          : text;
+
+        if (context) {
+          // Escape all control chars for safe terminal logging
+          const safeContext = context
+            .replace(/\r/g, '\\r')
+            .replace(/\n/g, '\\n')
+            .replace(/\t/g, '\\t');
+          console.log(`[Main] Gemini Context: "${safeContext}"`);
+        }
+        console.log(`[Main] Gemini Input: "${text}"`);
+
         const result = await Promise.race([
           genAI.models.generateContent({
             model: modelName,
-            contents: [{ role: 'user', parts: [{ text: text }] }],
+            contents: [{ role: 'user', parts: [{ text: fullPrompt }] }],
             config: {
               systemInstruction: systemInstruction,
             },
@@ -154,8 +168,15 @@ if (!gotTheLock) {
           new Promise((_, reject) => setTimeout(() => reject(new Error('Gemini Timeout')), 5000)),
         ]);
 
-        const refined = result.text;
+        const refined = result.text || '';
         const cleaned = refined.trim().replace(/^"|"$/g, '');
+
+        if (!cleaned) {
+          console.warn('[Main] Gemini returned empty text');
+          return { text }; // Fallback to raw
+        }
+
+        console.log(`[Main] Gemini Refined: "${cleaned}"`);
         return { text: cleaned };
       } catch (e: any) {
         const msg = e.message || e;
@@ -167,8 +188,16 @@ if (!gotTheLock) {
     ipcMain.handle('get-caret-position', async () => {
       try {
         return await getCaretPosition();
+      } catch (_e) {
+        console.error(_e);
+        return null;
+      }
+    });
+
+    ipcMain.handle('get-context', async () => {
+      try {
+        return await getContext();
       } catch (e) {
-        console.error(e);
         return null;
       }
     });

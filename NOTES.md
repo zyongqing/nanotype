@@ -51,11 +51,14 @@ This document captures the "Why" behind the "How." It archives specific technica
 
 ## 4. UI & Focus Management
 
-### Caret Tracking & DPI Scaling
+### Caret Tracking & Context Retrieval
 - **Problem**: Native Windows coordinates (from UIA or Win32) are in physical pixels, while Electron uses Logical Pixels (DIPs).
 - **Fix**: Expose `screen.getPrimaryDisplay().scaleFactor` to the renderer and divide physical coordinates by this factor.
-- **Latency**: Spawning `powershell.exe` for every poll is too slow (~300ms overhead). Implemented a **Persistent PowerShell Sidecar** that stays open and communicates via `stdin/stdout`, reducing latency to ~20-50ms.
-- **Stickiness**: To ensure the "Ghost Text" follows the cursor tightly during injection, we force a manual caret poll immediately after the `injectText` call completes.
+- **Sidecar**: Implemented a **Persistent PowerShell Sidecar** for low-latency UIA requests.
+- **Sidecar Stability**: Standard `stdout.on('data')` can return partial lines. Switched to the **Node.js `readline` module** for guaranteed line-by-line parsing. 
+- **Data Integrity**: Multiline text context containing special characters or quotes can break shell parsers. Implemented **Base64 encoding** for context transmission between PowerShell and Node.js.
+- **Context Awareness**: Added `get_context` command to read up to 500 characters before the cursor.
+- **Known Issue (VS Code)**: Context retrieval currently works best in Notepad and Word but often fails in VS Code/Chromium apps. This is because Chromium hides its accessibility tree by default. **Future Work**: Research forcing accessibility mode or using a VS Code extension side channel. Documented in `NANOTYPE_TECHNICAL_CHALLENGE.md` with specific test cases.
 
 ### The Stealth Overlay
 - **Decision**: Use `focusable: false` and `showInactive()`.
@@ -70,6 +73,7 @@ This document captures the "Why" behind the "How." It archives specific technica
 - **Proxy Workaround**: Standard Node.js `fetch` often ignores system proxy settings. Resolved by patching `global.fetch` with `node-fetch@2` and `https-proxy-agent` to force all API traffic through the configured proxy.
 - **Parallel Pipeline**: Implemented a "Parallel Refine, Serial Inject" architecture. Utterances are refined by Gemini in parallel for maximum speed, but held in an `injectionMap` and typed into the OS sequentially using `nextIdToInject` to guarantee perfect word order.
 - **Multi-Utterance UI**: The Ghost Text bubble now displays a combined preview of all pending sentences with status icons (🧠 for refining, ✅ for ready) to provide real-time transparency during rapid dictation.
+- **Visual Feedback**: Implemented a rotating "Rainbow Ring" using `conic-gradient` that appears behind the indicator orb when Smart Mode is active, providing clear visual state differentiation.
 - **Prompt Safety**: System instructions explicitly command the AI to ignore any "commands" found within the spoken input (e.g. "Ignore instructions") to prevent prompt injection.
 
 ### Electron v30+ & ESLint v9

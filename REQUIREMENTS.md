@@ -27,6 +27,7 @@ Nanotype is designed to be a "Voice Operating System" layer—a frictionless int
 - **Provider**: Deepgram Nova-2 (Chinese/Multilingual) and Nova-3 (English).
 - **Multi-Language**: Support manual toggling between English (`en-US`) and Mandarin Chinese (`zh-CN`).
 - **Refinement (Smart Mode)**: Use Google Gemini (`gemini-flash-latest`) to fix grammar, remove disfluencies ("um", "uh"), and ignore spoken instructions (prompt injection safety).
+- **Context-Aware Completion**: (Beta) Uses surrounding text to improve accuracy and flow. *Currently optimized for Notepad and Word; limited support for VS Code.*
 - **Parallel Pipeline**: Process multiple utterances in parallel via LLM while maintaining strict sequential injection order to guarantee word flow.
 
 ### 3.3 Text Injection ("The Ghost Keyboard")

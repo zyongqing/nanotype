@@ -7,7 +7,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.send('save-audio-chunk', { buffer, sampleRate }),
   onToggleDictation: (callback: () => void) => ipcRenderer.on('toggle-dictation', callback),
   getCaretPosition: () => ipcRenderer.invoke('get-caret-position'),
+  getContext: () => ipcRenderer.invoke('get-context'),
   getScaleFactor: () => ipcRenderer.invoke('get-scale-factor'),
   setIgnoreMouse: (ignore: boolean) => ipcRenderer.send('set-ignore-mouse', ignore),
-  refineText: (text: string) => ipcRenderer.invoke('refine-text', text),
+  refineText: (text: string, context: string | null) =>
+    ipcRenderer.invoke('refine-text', { text, context }),
 });
