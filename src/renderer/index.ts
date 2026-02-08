@@ -12,6 +12,7 @@ let dgConnection: any;
 
 let currentLanguage = 'en-US';
 let currentModel = 'nova-3';
+let isActive = true; // Global active state
 
 const workletCode = `
 class AudioProcessor extends AudioWorkletProcessor {
@@ -173,6 +174,16 @@ async function init() {
     let vadAccumulator: Float32Array = new Float32Array(0);
 
     workletNode.port.onmessage = async (event) => {
+      if (!isActive) {
+        statusIndicator.classList.remove('ready', 'listening');
+        return;
+      }
+
+      // Ensure ready class is present if active
+      if (dgConnection && dgConnection.getReadyState() === 1) {
+        statusIndicator.classList.add('ready');
+      }
+
       const audioFrame = event.data; // Float32Array (System Rate)
 
       // 1. High-quality Int16 for Deepgram/Debug
@@ -259,6 +270,17 @@ async function init() {
     };
 
     transcriptDiv.innerText = 'Ready! Speak now...';
+
+    (window as any).electronAPI.onToggleDictation(() => {
+      isActive = !isActive;
+      console.log(`Dictation state changed: ${isActive ? 'ACTIVE' : 'INACTIVE'}`);
+      if (!isActive) {
+        statusIndicator.classList.remove('ready', 'listening');
+        transcriptDiv.innerText = 'Paused (Press Ctrl+Space to resume)';
+      } else {
+        transcriptDiv.innerText = 'Resumed! Ready...';
+      }
+    });
   } catch (error: any) {
     console.error('Initialization failed:', error);
     transcriptDiv.innerText = 'Initialization failed: ' + error.message;

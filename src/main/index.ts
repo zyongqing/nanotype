@@ -1,4 +1,12 @@
-import { app, BrowserWindow, shell, ipcMain, clipboard, systemPreferences } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  shell,
+  ipcMain,
+  clipboard,
+  systemPreferences,
+  globalShortcut,
+} from 'electron';
 import { join } from 'path';
 import { electronApp, optimizer, is } from '@electron-toolkit/utils';
 import * as dotenv from 'dotenv';
@@ -13,6 +21,7 @@ function createWindow(): void {
     height: 670,
     show: false,
     autoHideMenuBar: true,
+    alwaysOnTop: true, // Keep it visible for now since we are windowed
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -34,6 +43,16 @@ function createWindow(): void {
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL']);
   } else {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'));
+  }
+
+  // Register Global Hotkey
+  const ret = globalShortcut.register('CommandOrControl+Space', () => {
+    console.log('Global Hotkey Pressed: Ctrl+Space');
+    mainWindow.webContents.send('toggle-dictation');
+  });
+
+  if (!ret) {
+    console.error('Registration failed for Ctrl+Space');
   }
 }
 
@@ -149,7 +168,11 @@ if (!gotTheLock) {
       }
     };
 
-    app.on('will-quit', finalizeWav);
+    app.on('will-quit', () => {
+      finalizeWav();
+      // Unregister all shortcuts
+      globalShortcut.unregisterAll();
+    });
 
     createWindow();
 

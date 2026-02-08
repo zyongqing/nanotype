@@ -3,7 +3,8 @@
 ## 1. Project Initialization & Infrastructure
 - [x] **Scaffold Electron App**: Initialize a new TypeScript-based Electron project using Vite.
 - [x] **Configure Build System**: Set up `electron-builder` and `electron-vite`.
-- [x] **Security**: Initial setup (Context Isolation, Preload). *Note: CSP needs refinement to remove dev warnings.*
+- [x] **Security**: Initial setup (Context Isolation, Preload).
+- [x] **Development Environment**: Configured ESLint v9, Prettier, and Git hooks for Windows-first development.
 
 ## 2. Audio Pipeline (The "Ears")
 - [x] **Audio Capture**: Implement `MediaDevices.getUserMedia` with noise suppression.
@@ -12,30 +13,33 @@
     - [x] Audio Worklet for low-latency processing.
     - [x] Ring Buffer (Pre-roll) to capture start of speech.
 - [x] **Streaming Architecture**:
-    - [x] WebSocket connection to Deepgram Nova-2 (SDK v4).
+    - [x] WebSocket connection to Deepgram Nova-2/Nova-3 (SDK v4).
     - [x] Gated streaming (only send audio when VAD is active).
-    - [x] Handle real-time transcripts and metadata.
+    - [x] **Dual-Rate Processing**: Native 48kHz for STT accuracy, 16kHz for local VAD.
+    - [x] **Stability**: Auto-reconnection logic for idle connections.
 
 ## 3. Native Bridge & Injection (The "Ghost Keyboard")
 - [ ] **Focus Management**:
     - [ ] Research/Implement native window detection to avoid stealing focus.
-    - [ ] Set `setIgnoreMouseEvents(true)` for the overlay.
+    - [ ] Set `setIgnoreMouseEvents(true)` for the overlay (pending UI finalization).
 - [x] **Text Injection Strategies**:
-    - [x] **Clipboard Dance**: Save clip -> Copy -> `Ctrl+V` (PowerShell) -> Restore clip.
+    - [x] **Clipboard Dance**: Save clip -> Copy -> `Ctrl+V` (PowerShell/COM) -> Restore clip.
+    - [x] **Stutter Fix**: Resolved duplicate audio frame at speech start.
 
 ## 4. User Interface (The "Face")
 - [ ] **Overlay Window**:
-    - [ ] Convert main window to frameless, transparent, always-on-top.
-    - [ ] Position window appropriately (e.g., bottom-right or near cursor).
+    - [x] Set `alwaysOnTop: true` for the utility window.
+    - [ ] Finalize frameless/transparent mode (Reverted for testing).
 - [x] **Visual Feedback**:
-    - [x] Basic state indicators (Status light).
+    - [x] Multi-state indicator (Blue=Ready, Pulsing Green=Listening, White=Success).
     - [x] Real-time transcript display in UI.
+    - [x] **Language Toggle**: Support for EN (Nova-3) and ZH (Nova-2).
 
 ## 5. Logic & State Management
-- [x] **State Management**: Basic implementation of `isSpeaking` logic and hangover timer.
-- [ ] **Hotkeys**: Register global shortcuts (e.g., `Ctrl+Space`) to toggle dictation.
+- [x] **State Management**: Implementation of `isSpeaking` logic, `isActive` toggle, and hangover timer.
+- [x] **Hotkeys**: Registered `Ctrl+Space` global shortcut to toggle dictation state.
 
 ## 6. Testing & Refinement
-- [x] **Audio Quality Verification**: Debug WAV saving implemented and verified.
+- [x] **Audio Quality Verification**: High-quality asynchronous debug WAV recording implemented.
 - [ ] **Latency Test**: Optimize for <1s turnaround.
-- [ ] **Application Compatibility**: Currently tested in Notepad.
+- [x] **Language Accuracy**: Optimized for Mandarin Chinese via high-res audio streaming.
