@@ -98,29 +98,29 @@ if (!gotTheLock) {
     ipcMain.handle('get-api-key', () => process.env.DEEPGRAM_API_KEY);
 
     ipcMain.handle('inject-text', async (_, text: string) => {
-      console.log(`[Main] Attempting to inject text: "${text}"`);
+      const startTime = Date.now();
       const oldText = clipboard.readText();
       clipboard.writeText(text);
-      console.log(`[Main] Clipboard now contains: "${clipboard.readText()}"`);
 
-      // Using WScript.Shell via PowerShell as it's often more reliable in some environments
-      const command = `powershell -Command "$wshell = New-Object -ComObject WScript.Shell; $wshell.SendKeys('^v')"`;
+      // Give the OS a tiny moment to register the clipboard change
+      setTimeout(() => {
+        // Using WScript.Shell is generally more reliable for SendKeys than the Forms assembly
+        const command = `powershell -Command "(New-Object -ComObject WScript.Shell).SendKeys('^v')"`;
 
-      exec(command, (error, stdout, stderr) => {
-        if (error) {
-          console.error(`[Main] Error injecting text: ${error}`);
-          return;
-        }
-        if (stderr) {
-          console.warn(`[Main] PowerShell stderr: ${stderr}`);
-        }
+        exec(command, (error, _stdout, _stderr) => {
+          if (error) {
+            console.error(`[Main] Injection Error: ${error}`);
+            return;
+          }
 
-        // Small delay before restoring clipboard
-        setTimeout(() => {
-          clipboard.writeText(oldText);
-          console.log(`[Main] Text injection complete and clipboard restored.`);
-        }, 500);
-      });
+          // Wait longer before restoring clipboard to ensure the paste operation finished
+          setTimeout(() => {
+            clipboard.writeText(oldText);
+            const duration = Date.now() - startTime;
+            console.log(`[Main] Injection cycle took ${duration}ms.`);
+          }, 600); // Increased from 400ms
+        });
+      }, 50); // Small pre-paste delay
     });
 
     // Debug: Save audio chunks to WAV

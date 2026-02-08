@@ -72,6 +72,9 @@ async function init() {
 
     deepgram = createClient(apiKey);
 
+    let speechStartTime = 0;
+    let speechEndTime = 0;
+
     const setupDeepgram = () => {
       console.log(`Connecting to Deepgram (${currentLanguage}/${currentModel})...`);
       dgConnection = deepgram.listen.live({
@@ -79,11 +82,25 @@ async function init() {
         language: currentLanguage,
         smart_format: true,
         encoding: 'linear16',
-        sample_rate: systemSampleRate, // Use native rate for best quality
+        sample_rate: systemSampleRate,
         channels: 1,
         interim_results: true,
         no_delay: true,
+        endpointing: 300,
+        keep_alive: true, // Enable KeepAlive at protocol level
       });
+
+      if ((dgConnection as any).keepAlive) {
+        clearInterval((dgConnection as any).keepAlive);
+      }
+
+      // Manual KeepAlive: Send a small JSON message every 3s to keep the socket warm
+      (dgConnection as any).keepAlive = setInterval(() => {
+        if (dgConnection && dgConnection.getReadyState() === 1) {
+          // In SDK v4, we send a JSON string for keep-alive
+          dgConnection.send(JSON.stringify({ type: 'KeepAlive' }));
+        }
+      }, 3000);
 
       dgConnection.on(LiveTranscriptionEvents.Open, () => {
         console.log('Deepgram Connection OPENED');
@@ -95,6 +112,9 @@ async function init() {
       });
       dgConnection.on(LiveTranscriptionEvents.Close, (e: any) => {
         console.log('Deepgram Connection CLOSED.', e);
+        if ((dgConnection as any).keepAlive) {
+          clearInterval((dgConnection as any).keepAlive);
+        }
         statusIndicator.classList.remove('ready', 'listening');
         if (e.code !== 1000 && e.code !== 1001) {
           console.log('Reconnecting in 3s...');
@@ -106,14 +126,19 @@ async function init() {
       );
 
       dgConnection.on(LiveTranscriptionEvents.Transcript, (data: any) => {
-        console.log('DG Result:', data);
         const transcript = data.channel?.alternatives?.[0]?.transcript;
         if (transcript && transcript.trim().length > 0) {
-          console.log(`Transcript: "${transcript}" (Final: ${data.is_final})`);
+          const now = Date.now();
+          const latency = speechStartTime ? now - speechStartTime : 0;
+          const turnaround = speechEndTime ? now - speechEndTime : 0;
+
+          console.log(
+            `Transcript: "${transcript}" (Final: ${data.is_final}, Total: ${latency}ms, Turnaround: ${turnaround}ms)`
+          );
           transcriptDiv.innerText = transcript;
 
           if (data.is_final) {
-            console.log(`Injecting: "${transcript}"`);
+            console.log(`Injecting. Turnaround from speech end: ${turnaround}ms`);
             // Flash white on injection
             statusIndicator.style.backgroundColor = '#ffffff';
             statusIndicator.style.boxShadow = '0 0 30px #ffffff';
@@ -122,6 +147,8 @@ async function init() {
               statusIndicator.style.boxShadow = '';
             }, 150);
             (window as any).electronAPI.injectText(transcript + ' ');
+            speechStartTime = 0;
+            speechEndTime = 0;
           }
         } else {
           console.log('Empty transcript received');
@@ -225,39 +252,63 @@ async function init() {
       if (maxProb > 0.5) {
         if (hangoverTimeout) {
           clearTimeout(hangoverTimeout);
+
           hangoverTimeout = null;
         }
+
         if (!isSpeaking) {
           console.log('Speech STARTED');
+
+          speechStartTime = Date.now();
+
+          speechEndTime = 0; // Reset end time
+
           isSpeaking = true;
+
           statusIndicator.classList.add('listening');
 
-          if (dgConnection.getReadyState() === 1) {
+          if (dgConnection && dgConnection.getReadyState() === 1) {
             const totalLen = preRollBuffer.reduce((acc, c) => acc + c.length, 0);
+
             if (totalLen > 0) {
               const combined = new Int16Array(totalLen);
+
               let offset = 0;
+
               for (const chunk of preRollBuffer) {
                 combined.set(chunk, offset);
+
                 offset += chunk.length;
               }
+
               console.log(`Sending pre-roll: ${combined.byteLength} bytes`);
+
               dgConnection.send(combined);
-              // Debug: Save pre-roll
+
               (window as any).electronAPI.saveAudioChunk(combined.buffer, systemSampleRate);
             }
-            // Return here to avoid sending the current frame again (it's in the pre-roll)
+
             return;
-          } else {
-            console.warn('Deepgram NOT ready for pre-roll. State:', dgConnection.getReadyState());
           }
         }
       } else if (isSpeaking && !hangoverTimeout) {
-        console.log('Speech STOPPED');
+        console.log('Speech STOPPING (Hangover started)');
+
+        speechEndTime = Date.now();
+
+        // Force Deepgram to finalize the current utterance immediately
+
+        if (dgConnection && dgConnection.getReadyState() === 1) {
+          dgConnection.finalize();
+        }
+
         hangoverTimeout = setTimeout(() => {
-          console.log('Hangover ENDED');
+          console.log('Speech STOPPED (Hangover ended)');
+
           isSpeaking = false;
+
           statusIndicator.classList.remove('listening');
+
           hangoverTimeout = null;
         }, 1500);
       }

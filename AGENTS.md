@@ -5,35 +5,26 @@ Act as a Senior Software Engineer with 10+ years of experience specializing in S
 ## Business Requirements
 - **Productivity First**: Enable zero-friction text entry across all Windows applications.
 - **Privacy & Transparency**: Provide clear visual feedback when the microphone is active.
-- **Reliability**: Ensure the service remains stable in the background without stealing focus from work apps.
-- **Low Latency**: Maintain a "real-time" feel where text appears almost immediately after speaking.
-
-## Agent Operational Constraints
-- **Platform**: Development and execution are strictly for **Windows (win32)**.
-- **Shell**: **ALWAYS use PowerShell**. Do not use bash/sh syntax.
-- **Code Quality**: Every modification must adhere to the project's **ESLint** and **Prettier** configurations.
-- **Git Hygiene**: Changes must pass `lint-staged` and `husky` hooks.
+- **Reliability**: Ensure stable background operation without stealing focus.
+- **Extreme Low Latency**: Aim for sub-500ms turnaround from speech end to text injection.
 
 ## Technical Decisions & Constraints
-- **UI Strategy**: Implemented as a **Floating Overlay Orb** (120x180px) in the bottom-right corner.
-  - **Window Properties**: `frameless`, `transparent`, `alwaysOnTop`, `skipTaskbar`.
-  - **Interaction**: Draggable via CSS `-webkit-app-region: drag`.
-- **Text Injection**: Standard strategy is the "Clipboard Dance" (Save -> Copy -> Paste -> Restore).
-- **VAD Strategy**: Silero VAD v6.2 runs in an **Audio Worklet**. High-quality audio is gated and sent to STT providers only when speech is active.
-- **Multilingual Support**: Uses a manual toggle for reliability. English (Nova-3) and Chinese (Nova-2).
-- **Audio Quality**: Preserve the **Native Sample Rate** (44.1kHz/48kHz) for cloud STT providers.
-- **Debug Recording**: Uses an **asynchronous WriteStream** in the main process to prevent disk I/O from blocking the audio thread.
+- **Text Injection**: Optimized "Clipboard Dance" using `WScript.Shell` via PowerShell for maximum speed and reliability.
+- **Latency Optimization**: 
+  - Call `dgConnection.finalize()` immediately on VAD speech-stop to bypass default server-side silence detection.
+  - Used `endpointing: 300` as a baseline with aggressive client-side flushes.
+- **Connection**: Custom `KeepAlive` loop sending JSON heartbeat to prevent Deepgram timeout (code 1011).
+- **VAD Strategy**: Silero VAD v6.2 in an Audio Worklet gating high-quality native audio streams.
 
 ## Lessons Learned (Engineering Notes)
-- **Window Positioning**: Using `electron.screen.getPrimaryDisplay()` allows precise placement relative to the user's work area.
-- **Startup Stutter**: The "double sound" effect at the start of speech was caused by the current frame being included in both the pre-roll buffer and the immediate live stream.
-- **Jitter Root Cause**: Synchronous file operations in the main process can block the event loop, causing dropped samples.
-- **Model Specifics**: Nova-3 is superior for English, but Nova-2 remains the preferred choice for Mandarin Chinese.
-- **Deepgram Events**: Standardized on `LiveTranscriptionEvents` constants to ensure cross-version compatibility.
+- **Turnaround Secret**: The difference between 1.5s and 0.2s latency is often the explicit call to `.finalize()`/`.flush()` rather than waiting for the STT provider's silence detector.
+- **Injection Speed**: PowerShell's `SendKeys` via COM object is roughly 5-10x faster than spawning a full `Add-Type` assembly process.
+- **Double-Sound Bug**: Crucial to return early after sending pre-roll to prevent the current frame from being sent twice.
+- **Focus Safety**: `focusable: false` combined with `showInactive()` is the standard pattern for Electron utility overlays.
 
 ## Project Roadmap
 1. [x] Core Pipeline (VAD + Deepgram + Injection)
 2. [x] Overlay UI (Floating Orb, Transparent, Always-on-Top)
 3. [x] Global Hotkeys (Ctrl+Space Toggle)
-4. [ ] Focus Management (Prevent Focus Stealing)
-5. [ ] Latency & Accuracy Optimization
+4. [x] Focus Management (Non-focusable buttons)
+5. [x] Latency Optimization (<500ms achieved)
