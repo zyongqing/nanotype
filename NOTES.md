@@ -1,0 +1,66 @@
+# Implementation Notes & Engineering Archive
+
+This document captures the "Why" behind the "How." It archives specific technical hurdles, architectural decisions, and lessons learned during the development of Nanotype.
+
+## 1. Transcription (Deepgram SDK v4+)
+
+### Event Naming Gotcha
+- **Lesson**: In Deepgram JS SDK v4, all event names are **lowercase** (e.g., `transcript`, `metadata`, `open`, `close`).
+- **Error**: Using capitalized names like `Transcript` will fail silently—no error is thrown, but your callbacks never fire.
+- **Decision**: Standardize on `LiveTranscriptionEvents` constants provided by the SDK to avoid string mismatch.
+
+### Achieving <500ms Latency
+- **Decision**: Do not rely on Deepgram's server-side silence detection alone.
+- **Implementation**: Call `dgConnection.finalize()` immediately when the local VAD detects speech has stopped. This forces the server to return the final text instantly.
+- **Result**: Turnaround time dropped from ~1.5s to ~200-400ms.
+
+### Connection Stability (Code 1011)
+- **Problem**: Deepgram closes connections (Error 1011) if no data or heartbeat is sent for a short period.
+- **Solution**: Implemented a 3-second `KeepAlive` loop that sends a small JSON heartbeat (`{ type: 'KeepAlive' }`) to keep the socket warm.
+
+## 2. Audio Pipeline & Resampling
+
+### The "Mickey Mouse" Effect
+- **Problem**: Debug WAV files sounded high-pitched and fast.
+- **Reason**: We were recording 16kHz audio but the WAV header was hardcoded to 48kHz.
+- **Fix**: Dynamically set the WAV header sample rate based on the actual incoming stream.
+
+### Dual-Stream Strategy
+- **Decision**: 
+    - **Local VAD**: Resample audio to 16kHz (mandatory for Silero model).
+    - **Cloud STT**: Send **Native Sample Rate** (44.1k/48k).
+- **Reasoning**: Cloud providers (Deepgram) have much higher quality mathematical resamplers than a simple "skip-sample" JS loop. Native audio results in significantly better Chinese transcription.
+
+### The "Double-Sound" Stutter
+- **Problem**: The first word of every sentence sounded repeated in the debug file.
+- **Cause**: We pushed the current frame to the `preRollBuffer` and then immediately sent both the buffer and the current frame.
+- **Fix**: If we just sent the pre-roll, we must `return` immediately to skip the live-frame send for that specific tick.
+
+## 3. Windows Native Integration
+
+### Fast Injection (ms vs. Seconds)
+- **Lesson**: Spawning a full PowerShell process with `Add-Type` to access `.NET Forms` takes ~600ms.
+- **Decision**: Use `New-Object -ComObject WScript.Shell` via PowerShell. It executes in ~50-80ms.
+- **Syntax**: `(New-Object -ComObject WScript.Shell).SendKeys('^v')`.
+
+### The Clipboard Dance
+- **Strategy**: 
+    1. Save Clip -> 2. Write Text -> 3. Wait (50ms) -> 4. Paste -> 5. Wait (600ms) -> 6. Restore Clip.
+- **Critical Note**: The delays are mandatory. If you restore the clipboard too fast (e.g., <200ms), some applications (like VS Code or Word) will paste the *original* content instead of the transcript because they haven't finished reading the paste buffer yet.
+
+## 4. UI & Focus Management
+
+### The Stealth Overlay
+- **Decision**: Use `focusable: false` and `showInactive()`.
+- **Reason**: Standard Electron windows "steal focus" when clicked. For a dictation tool, this is fatal as it removes the cursor from the user's text editor.
+- **Interaction**: The window is draggable via `-webkit-app-region: drag`, but interactive elements (buttons) must be marked `no-drag` to be clickable.
+
+## 5. Build & Environment
+
+### Electron v30+ & ESLint v9
+- **Decision**: Migrated to `eslint.config.mjs` (Flat Config).
+- **Setup**: Included `globals` package to explicitly define `AudioWorkletProcessor` and `registerProcessor` as globals, as these are often missed by standard browser/node environments.
+
+### Git Hygiene
+- **Decision**: Implemented `husky` + `lint-staged`.
+- **Configuration**: Use `.gitattributes` to force `LF` in the repo while allowing `CRLF` locally on Windows. This prevents "invisible" diffs caused by line-ending changes.
