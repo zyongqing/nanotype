@@ -92,19 +92,22 @@
         position: absolute;
         top: 0;
         left: 0;
-        background: rgba(255, 255, 0, 0.9);
-        color: black;
-        font-weight: bold;
-        padding: 4px 10px;
-        border-radius: 4px;
-        font-size: 16px;
+        background: rgba(60, 64, 72, 0.9); /* Slightly lighter background */
+        color: #ffffff; /* Brighter text for contrast */
+        font-style: italic;
+        padding: 6px 14px;
+        border-radius: 6px;
+        font-size: 15px;
         pointer-events: none;
         white-space: nowrap;
-        opacity: 0; /* Use opacity for fade */
-        transition: opacity 0.2s ease;
+        opacity: 0;
+        transition: opacity 0.3s ease;
         z-index: 99999;
-        transform: translate(10px, -100%);
-        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+        transform: translate(10px, -120%);
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+        backdrop-filter: blur(6px);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-left: 3px solid #33aaff; /* Brighter, vibrant Cyber Blue */
       }
     </style>
   </head>

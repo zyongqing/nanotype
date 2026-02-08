@@ -23,7 +23,7 @@
 - [ ] **Context-Awareness**: Use Windows UIA to feed the text *surrounding* the cursor into the LLM.
 
 ### 2. User Experience Polish
-- [ ] **Visual Polish**: Transition Ghost Text from "Debug Yellow" to professional styling.
+- [x] **Visual Polish**: Transitioned Ghost Text from "Debug Yellow" to professional stealth styling (glass-blur, subtle colors).
 - [ ] **Auto-Punctuation**: Fine-tune model settings for natural flow.
 - [ ] **Custom Vocabulary**: Dictionary for technical terms and user names.
 
