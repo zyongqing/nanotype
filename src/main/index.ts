@@ -6,6 +6,7 @@ import {
   clipboard,
   systemPreferences,
   globalShortcut,
+  screen,
 } from 'electron';
 import { join } from 'path';
 import { electronApp, optimizer, is } from '@electron-toolkit/utils';
@@ -15,13 +16,22 @@ import { exec } from 'child_process';
 dotenv.config();
 
 function createWindow(): void {
+  const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+  const windowWidth = 120;
+  const windowHeight = 180;
+
   // Create the browser window.
   const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
+    width: windowWidth,
+    height: windowHeight,
+    x: width - windowWidth - 20,
+    y: height - windowHeight - 20,
     show: false,
     autoHideMenuBar: true,
-    alwaysOnTop: true, // Keep it visible for now since we are windowed
+    frame: false,
+    transparent: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,

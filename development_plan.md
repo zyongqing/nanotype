@@ -27,9 +27,10 @@
     - [x] **Stutter Fix**: Resolved duplicate audio frame at speech start.
 
 ## 4. User Interface (The "Face")
-- [ ] **Overlay Window**:
-    - [x] Set `alwaysOnTop: true` for the utility window.
-    - [ ] Finalize frameless/transparent mode (Reverted for testing).
+- [x] **Overlay Window**:
+    - [x] Set `alwaysOnTop: true`, `frame: false`, `transparent: true`.
+    - [x] **Floating Orb UI**: Small compact orb in bottom-right corner.
+    - [x] **Native Feel**: `skipTaskbar: true` and window dragging.
 - [x] **Visual Feedback**:
     - [x] Multi-state indicator (Blue=Ready, Pulsing Green=Listening, White=Success).
     - [x] Real-time transcript display in UI.
