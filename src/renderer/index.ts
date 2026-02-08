@@ -78,7 +78,7 @@ async function init() {
         language: currentLanguage,
         smart_format: true,
         encoding: 'linear16',
-        sample_rate: 16000,
+        sample_rate: systemSampleRate, // Use native rate for best quality
         channels: 1,
         interim_results: true,
         no_delay: true,
@@ -175,30 +175,30 @@ async function init() {
     workletNode.port.onmessage = async (event) => {
       const audioFrame = event.data; // Float32Array (System Rate)
 
-      // 1. Resample to 16kHz for both VAD and Deepgram
+      // 1. High-quality Int16 for Deepgram/Debug
+      const highQualInt16 = new Int16Array(audioFrame.length);
+      for (let i = 0; i < audioFrame.length; i++) {
+        highQualInt16[i] = Math.max(-1, Math.min(1, audioFrame[i])) * 0x7fff;
+      }
+
+      // 2. Resample to 16kHz ONLY for VAD
       const outputLength = Math.floor(audioFrame.length / ratio);
-      const resampledFrame = new Float32Array(outputLength);
+      const resampledFrameVAD = new Float32Array(outputLength);
       for (let i = 0; i < outputLength; i++) {
         const idx = Math.floor(i * ratio);
         if (idx < audioFrame.length) {
-          resampledFrame[i] = audioFrame[idx];
+          resampledFrameVAD[i] = audioFrame[idx];
         }
       }
 
-      // 2. Prepare Int16 buffer for Deepgram from resampled frame
-      const int16Buffer = new Int16Array(resampledFrame.length);
-      for (let i = 0; i < resampledFrame.length; i++) {
-        int16Buffer[i] = Math.max(-1, Math.min(1, resampledFrame[i])) * 0x7fff;
-      }
-
-      // Ring Buffer (Keep it in Int16 for efficiency)
-      preRollBuffer.push(int16Buffer);
+      // Ring Buffer (High Quality)
+      preRollBuffer.push(highQualInt16);
       if (preRollBuffer.length > PRE_ROLL_CHUNKS) preRollBuffer.shift();
 
       // 3. VAD Accumulator
-      const newAcc = new Float32Array(vadAccumulator.length + resampledFrame.length);
+      const newAcc = new Float32Array(vadAccumulator.length + resampledFrameVAD.length);
       newAcc.set(vadAccumulator);
-      newAcc.set(resampledFrame, vadAccumulator.length);
+      newAcc.set(resampledFrameVAD, vadAccumulator.length);
       vadAccumulator = newAcc;
 
       // Process in 512 chunks
@@ -232,7 +232,11 @@ async function init() {
               }
               console.log(`Sending pre-roll: ${combined.byteLength} bytes`);
               dgConnection.send(combined);
+              // Debug: Save pre-roll
+              (window as any).electronAPI.saveAudioChunk(combined.buffer, systemSampleRate);
             }
+            // Return here to avoid sending the current frame again (it's in the pre-roll)
+            return;
           } else {
             console.warn('Deepgram NOT ready for pre-roll. State:', dgConnection.getReadyState());
           }
@@ -248,9 +252,9 @@ async function init() {
       }
 
       if (isSpeaking && dgConnection.getReadyState() === 1) {
-        dgConnection.send(int16Buffer);
+        dgConnection.send(highQualInt16);
         // Debug: Save audio
-        (window as any).electronAPI.saveAudioChunk(int16Buffer.buffer);
+        (window as any).electronAPI.saveAudioChunk(highQualInt16.buffer, systemSampleRate);
       }
     };
 

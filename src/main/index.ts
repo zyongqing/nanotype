@@ -96,13 +96,17 @@ if (!gotTheLock) {
     // Debug: Save audio chunks to WAV
     const fs = require('fs');
     const debugWavPath = join(app.getPath('userData'), 'debug_audio.wav');
+    let audioStream: any = null;
+    let totalDataSize = 0;
+    let currentSampleRate = 16000;
 
     // Simple WAV Header Writer
-    function writeWavHeader(sampleRate: number) {
+    function writeWavHeader(sampleRate: number, dataSize: number = 0) {
       const buffer = Buffer.alloc(44);
+      const fileSize = 44 + dataSize;
       // RIFF chunk
       buffer.write('RIFF', 0);
-      buffer.writeUInt32LE(0, 4); // File size (placeholder)
+      buffer.writeUInt32LE(fileSize - 8, 4);
       buffer.write('WAVE', 8);
       // fmt sub-chunk
       buffer.write('fmt ', 12);
@@ -115,36 +119,37 @@ if (!gotTheLock) {
       buffer.writeUInt16LE(16, 34); // BitsPerSample
       // data sub-chunk
       buffer.write('data', 36);
-      buffer.writeUInt32LE(0, 40); // Subchunk2Size (placeholder)
+      buffer.writeUInt32LE(dataSize, 40);
       return buffer;
     }
 
-    // Initialize WAV file on startup
-    // Note: We blindly assume 44100 or 48000 here for the header.
-    // Ideally renderer tells us, but let's assume 48000 for standard mic.
-    // If it plays slow/fast, we know the mismatch.
-    const wavHeader = writeWavHeader(48000);
-    fs.writeFileSync(debugWavPath, wavHeader);
+    ipcMain.on('save-audio-chunk', (_, { buffer, sampleRate }) => {
+      if (!audioStream) {
+        currentSampleRate = sampleRate || 16000;
+        audioStream = fs.createWriteStream(debugWavPath);
+        audioStream.write(writeWavHeader(currentSampleRate));
+      }
 
-    ipcMain.on('save-audio-chunk', (_, buffer) => {
-      fs.appendFileSync(debugWavPath, Buffer.from(buffer));
-      // Update sizes in header (inefficient but works for debug)
-      const fd = fs.openSync(debugWavPath, 'r+');
-      const stats = fs.statSync(debugWavPath);
-      const fileSize = stats.size;
-      const dataSize = fileSize - 44;
-      const sizeBuff = Buffer.alloc(4);
-
-      // RIFF Chunk Size
-      sizeBuff.writeUInt32LE(fileSize - 8, 0);
-      fs.writeSync(fd, sizeBuff, 0, 4, 4);
-
-      // Data Subchunk Size
-      sizeBuff.writeUInt32LE(dataSize, 0);
-      fs.writeSync(fd, sizeBuff, 0, 4, 40);
-
-      fs.closeSync(fd);
+      const chunk = Buffer.from(buffer);
+      audioStream.write(chunk);
+      totalDataSize += chunk.length;
     });
+
+    // Finalize WAV header on exit
+    const finalizeWav = () => {
+      if (audioStream) {
+        audioStream.end(() => {
+          const fd = fs.openSync(debugWavPath, 'r+');
+          const header = writeWavHeader(currentSampleRate, totalDataSize);
+          fs.writeSync(fd, header, 0, 44, 0);
+          fs.closeSync(fd);
+          console.log(`Debug audio finalized: ${debugWavPath}`);
+        });
+        audioStream = null;
+      }
+    };
+
+    app.on('will-quit', finalizeWav);
 
     createWindow();
 
