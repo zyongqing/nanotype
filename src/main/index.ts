@@ -12,6 +12,7 @@ import { join } from 'path';
 import { electronApp, optimizer, is } from '@electron-toolkit/utils';
 import * as dotenv from 'dotenv';
 import { exec } from 'child_process';
+import * as fs from 'fs';
 import { getCaretPosition } from './windows-interop';
 import { GoogleGenAI } from '@google/genai';
 import { HttpsProxyAgent } from 'https-proxy-agent';
@@ -20,7 +21,11 @@ dotenv.config();
 
 // Initialize Gemini with the new @google/genai SDK
 let genAI: any = null;
-const modelName = 'gemini-flash-latest';
+const modelName = process.env.GEMINI_MODEL_NAME || 'gemini-flash-latest';
+const systemInstruction = fs.readFileSync(
+  join(__dirname, '../../src/main/gemini-instructions.md'),
+  'utf-8'
+);
 
 if (process.env.GEMINI_API_KEY) {
   const proxyUrl = process.env.HTTPS_PROXY || process.env.HTTP_PROXY;
@@ -30,7 +35,6 @@ if (process.env.GEMINI_API_KEY) {
     const agent = new HttpsProxyAgent(proxyUrl);
     const nodeFetch = require('node-fetch');
 
-    // @ts-expect-error - overriding global fetch for SDK
     global.fetch = (url: any, options: any) => {
       return nodeFetch(url, { ...options, agent });
     };
@@ -40,7 +44,6 @@ if (process.env.GEMINI_API_KEY) {
     apiKey: process.env.GEMINI_API_KEY,
   });
 }
-
 function createWindow(): void {
   const primaryDisplay = screen.getPrimaryDisplay();
   const { width, height } = primaryDisplay.bounds;
@@ -138,24 +141,26 @@ if (!gotTheLock) {
     });
 
     ipcMain.handle('refine-text', async (_, text: string) => {
-      if (!genAI) return text;
+      if (!genAI) return { text, error: 'No Model' };
       try {
-        const prompt = `You are a text refinement engine. Fix grammar, punctuation, and remove fillers like "um", "uh". Output ONLY the refined text. Input: "${text}"`;
-
         const result = await Promise.race([
           genAI.models.generateContent({
             model: modelName,
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            contents: [{ role: 'user', parts: [{ text: text }] }],
+            config: {
+              systemInstruction: systemInstruction,
+            },
           }),
           new Promise((_, reject) => setTimeout(() => reject(new Error('Gemini Timeout')), 5000)),
         ]);
 
         const refined = result.text;
         const cleaned = refined.trim().replace(/^"|"$/g, '');
-        return cleaned;
+        return { text: cleaned };
       } catch (e: any) {
-        console.error('[Main] Gemini Error:', e.message || e);
-        return text;
+        const msg = e.message || e;
+        console.error('[Main] Gemini Error:', msg);
+        return { text, error: msg };
       }
     });
 
@@ -211,7 +216,6 @@ if (!gotTheLock) {
     });
 
     // Debug: Save audio chunks to WAV
-    const fs = require('fs');
     const debugWavPath = join(app.getPath('userData'), 'debug_audio.wav');
     let audioStream: any = null;
     let totalDataSize = 0;

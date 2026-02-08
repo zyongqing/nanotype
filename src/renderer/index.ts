@@ -22,6 +22,7 @@ let scaleFactor = 1;
 let ghostTextTimeout: any = null;
 let lastInjectedText = '';
 let lastInjectedTime = 0;
+let isRefining = false; // Track LLM state
 
 const showGhostText = (text: string) => {
   if (ghostTextTimeout) clearTimeout(ghostTextTimeout);
@@ -47,6 +48,9 @@ const showGhostText = (text: string) => {
 };
 
 const hideGhostText = (delay = 0) => {
+  // Don't hide if we are waiting for the LLM!
+  if (isRefining) return;
+
   if (ghostTextTimeout) clearTimeout(ghostTextTimeout);
   ghostTextTimeout = setTimeout(() => {
     ghostText.style.opacity = '0';
@@ -209,20 +213,32 @@ async function init() {
 
             const injectPromise = isSmartMode
               ? (async () => {
+                  isRefining = true;
                   showGhostText(transcript + ' 🧠...');
                   try {
                     const llmStart = Date.now();
-                    const refined = await (window as any).electronAPI.refineText(transcript);
+                    const resultObj = await (window as any).electronAPI.refineText(transcript);
                     const llmEnd = Date.now();
                     const duration = llmEnd - llmStart;
-                    console.log(`[LLM] Refinement took ${duration}ms`);
+
+                    const refined = resultObj.text;
+                    const error = resultObj.error;
+
+                    console.log(
+                      `[LLM] Refinement took ${duration}ms. Success: ${!error} ${error ? `(${error})` : ''}`
+                    );
+
+                    isRefining = false;
                     showGhostText(refined);
-                    console.log(`Injecting Refined Text. Turnaround: ${turnaround + duration}ms`);
+                    console.log(
+                      `Injecting ${error ? 'RAW (Fallback)' : 'REFINED'} Text. Turnaround: ${turnaround + duration}ms`
+                    );
                     const result = await (window as any).electronAPI.injectText(refined + ' ');
                     hideGhostText(1500);
                     return result;
                   } catch (e) {
                     console.error('Refinement UI error:', e);
+                    isRefining = false;
                     console.log(`Injecting Raw Text (Fallback). Turnaround: ${turnaround}ms`);
                     const result = await (window as any).electronAPI.injectText(transcript + ' ');
                     hideGhostText(500);
@@ -235,7 +251,6 @@ async function init() {
                   hideGhostText(1000);
                   return result;
                 })();
-
             injectPromise.then(() => {
               pollCaret();
             });
