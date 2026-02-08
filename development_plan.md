@@ -9,27 +9,24 @@
 - [x] **Language Support**: Manual EN/ZH toggle with specific models.
 - [x] **Latency Optimization**: Sub-500ms turnaround achieved via aggressive flushes.
 
-## Phase 2: The "Instant" Streaming Experience (Current)
+## Phase 2: The "Instant" Streaming Experience (Completed)
+- [x] **Optimistic UI (Ghost Text)**: Floating text bubble that follows the caret.
+- [x] **Caret Tracking**: Persistent PowerShell Sidecar for low-latency cursor position retrieval.
+- [x] **DPI Scaling**: Support for high-resolution displays.
+- [x] **Reliability**: Implemented **Injection Queue** and **Duplicate Transcript Protection**.
+- [x] **Stability**: Heartbeat (KeepAlive) logic to maintain long connections.
 
-### 1. Optimistic UI (Ghost Text)
-- [x] **Real-time Preview**: Implemented floating text bubble.
-- [x] **Ghost Overlay**: Caret-following text bubble implemented with sub-250ms polling.
-- [ ] **Visual Polish**: Revert from "Debug Yellow" to professional stealth styling.
+## Phase 3: Intelligence & Refinement (Next Steps)
 
-### 2. Native Bridge Upgrade (Windows UIA)
-- [ ] **Direct Injection**: Move beyond the "Clipboard Dance" by implementing Windows **UI Automation (UIA)**.
-- [x] **Caret Tracking**: Hybrid UIA + Win32 implementation with DPI scaling support.
-- [x] **Reliability**: Implemented **Injection Queue** to handle rapid successive utterances.
+### 1. Intelligence Layer (Text Refinement)
+- [ ] **LLM Integration**: Pass final raw transcripts to a fast LLM (Groq/Llama-3) for grammar correction and disfluency removal.
+- [ ] **Context-Awareness**: Use Windows UIA to feed the text *surrounding* the cursor into the LLM.
 
-### 3. Intelligence Layer (Text Refinement)
-- [ ] **LLM Integration**: Pass the final raw transcript to a fast LLM (Groq/Llama-3) for grammar correction.
-- [ ] **Context-Awareness**: Feed the text *surrounding* the cursor into the LLM.
+### 2. User Experience Polish
+- [ ] **Visual Polish**: Transition Ghost Text from "Debug Yellow" to professional styling.
+- [ ] **Auto-Punctuation**: Fine-tune model settings for natural flow.
+- [ ] **Custom Vocabulary**: Dictionary for technical terms and user names.
 
-### 4. Advanced Stability
-- [x] **Error Recovery**: Auto-reconnection and Heartbeat (KeepAlive) logic.
-- [ ] **Resource Management**: Implement automatic "sleep" for the VAD model when inactive.
-
-## Phase 3: The "Voice OS" Ecosystem
-- [ ] **Custom Vocabulary**: User-defined dictionary for technical terms/names.
-- [ ] **Voice Commands**: "Delete last sentence," "New paragraph," "Undo."
-- [ ] **Cross-Platform**: Bring the Phase 2 optimizations to macOS.
+### 3. Native Bridge Evolution
+- [ ] **Direct UIA Injection**: Move beyond the clipboard for apps that support UIA ValuePattern.
+- [ ] **Voice Commands**: Implement "Delete last word," "Undo," "New paragraph."

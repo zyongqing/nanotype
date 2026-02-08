@@ -54,7 +54,8 @@ This document captures the "Why" behind the "How." It archives specific technica
 ### Caret Tracking & DPI Scaling
 - **Problem**: Native Windows coordinates (from UIA or Win32) are in physical pixels, while Electron uses Logical Pixels (DIPs).
 - **Fix**: Expose `screen.getPrimaryDisplay().scaleFactor` to the renderer and divide physical coordinates by this factor.
-- **Reliability**: Combined UI Automation (for modern apps) with `GetGUIThreadInfo` (for legacy apps) into a single PowerShell script for maximum compatibility.
+- **Latency**: Spawning `powershell.exe` for every poll is too slow (~300ms overhead). Implemented a **Persistent PowerShell Sidecar** that stays open and communicates via `stdin/stdout`, reducing latency to ~20-50ms.
+- **Stickiness**: To ensure the "Ghost Text" follows the cursor tightly during injection, we force a manual caret poll immediately after the `injectText` call completes.
 
 ### The Stealth Overlay
 - **Decision**: Use `focusable: false` and `showInactive()`.

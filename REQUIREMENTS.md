@@ -42,7 +42,9 @@ Nanotype is designed to be a "Voice Operating System" layer—a frictionless int
 - **Safety**: Verify injection success and handle edge cases where the clipboard is locked.
 
 ### 3.4 User Interface ("The Face")
-- **Floating Orb**: A minimal, frameless, transparent window (120x180px).
+- **Ghost Text Overlay**: A full-screen transparent layer that displays interim transcription results directly at the user's caret position.
+- **Caret Tracking**: Real-time tracking of the system-wide text cursor using a hybrid UIA/Win32 persistent sidecar.
+- **Floating Orb**: A minimal, frameless, transparent window (120x180px) for status and controls.
 - **Positioning**: Automatically placed in the bottom-right of the primary display.
 - **Stealth**: `skipTaskbar: true` (does not appear in taskbar/Alt-Tab).
 - **Focus Management**: The window must be **Non-Focusable** (`focusable: false`). Interacting with it (e.g., clicking language toggle) must *not* remove focus from the user's active editor.

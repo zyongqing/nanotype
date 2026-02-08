@@ -19,12 +19,29 @@ let lastCaretPos: { x: number; y: number; height: number } | null = null;
 let scaleFactor = 1;
 let ghostTextTimeout: any = null;
 let lastInjectedText = '';
+let lastInjectedTime = 0;
 
 const showGhostText = (text: string) => {
   if (ghostTextTimeout) clearTimeout(ghostTextTimeout);
+
+  // 1. Show instantly at last known position for zero-latency feedback
+  if (lastCaretPos) {
+    ghostText.style.left = `${lastCaretPos.x / scaleFactor}px`;
+    ghostText.style.top = `${lastCaretPos.y / scaleFactor}px`;
+  }
   ghostText.style.opacity = '1';
   ghostText.innerText = text;
-  // Position is now updated in the pollCaret loop for real-time tracking
+
+  // 2. Refine position in background to prevent blocking the UI
+  (window as any).electronAPI.getCaretPosition().then((pos: any) => {
+    if (pos && pos.x > 0 && pos.y > 0) {
+      lastCaretPos = pos;
+      if (ghostText.style.opacity === '1') {
+        ghostText.style.left = `${pos.x / scaleFactor}px`;
+        ghostText.style.top = `${pos.y / scaleFactor}px`;
+      }
+    }
+  });
 };
 
 const hideGhostText = (delay = 0) => {
@@ -172,12 +189,17 @@ async function init() {
           showGhostText(transcript);
 
           if (data.is_final) {
-            if (transcript === lastInjectedText) {
-              console.log('Skipping duplicate final transcript.');
+            const now = Date.now();
+            // Only skip duplicates if they happen within 500ms (debouncing)
+            if (transcript === lastInjectedText && now - lastInjectedTime < 500) {
+              console.log('Skipping fast duplicate final transcript.');
               return;
             }
+
             console.log(`Injecting. Turnaround from speech end: ${turnaround}ms`);
             lastInjectedText = transcript;
+            lastInjectedTime = now;
+
             hideGhostText(1000); // Wait 1s before hiding
             // Flash white on injection
             statusIndicator.style.backgroundColor = '#ffffff';
@@ -186,7 +208,9 @@ async function init() {
               statusIndicator.style.backgroundColor = '';
               statusIndicator.style.boxShadow = '';
             }, 150);
-            (window as any).electronAPI.injectText(transcript + ' ');
+            (window as any).electronAPI.injectText(transcript + ' ').then(() => {
+              pollCaret(); // Force update after cursor moves from injection
+            });
             // Only reset start time if we aren't currently speaking (hangover handled)
             if (!isSpeaking) {
               speechStartTime = 0;
@@ -414,18 +438,21 @@ async function init() {
         hideGhostText();
       } else {
         transcriptDiv.innerText = 'Resumed! Ready...';
+        pollCaret();
       }
     });
 
     // Debug: Track caret position (Recursive Timeout is safer for slow shell calls)
+    let pollTimeout: any = null;
     const pollCaret = async () => {
+      if (pollTimeout) clearTimeout(pollTimeout);
       if (!isActive) {
-        setTimeout(pollCaret, 1000);
+        pollTimeout = setTimeout(pollCaret, 1000);
         return;
       }
       try {
         const pos = await (window as any).electronAPI.getCaretPosition();
-        if (pos) {
+        if (pos && pos.x > 0 && pos.y > 0) {
           lastCaretPos = pos;
           // Update Ghost Text position in real-time if it is visible
           if (ghostText.style.opacity === '1') {
@@ -433,10 +460,10 @@ async function init() {
             ghostText.style.top = `${pos.y / scaleFactor}px`;
           }
         }
-      } catch (e) {
-        // console.error('Caret poll error:', e);
+      } catch (_e) {
+        // Ignore poll errors
       }
-      setTimeout(pollCaret, 150); // Faster polling for stickier tracking
+      pollTimeout = setTimeout(pollCaret, 150); // Faster polling for stickier tracking
     };
     pollCaret();
   } catch (error: any) {
