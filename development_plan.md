@@ -16,18 +16,21 @@
 - [x] **Reliability**: Implemented **Injection Queue** and **Duplicate Transcript Protection**.
 - [x] **Stability**: Heartbeat (KeepAlive) logic to maintain long connections.
 
-## Phase 3: Intelligence & Refinement (Current)
+## Phase 3: Intelligence & Refinement (Completed)
+- [x] **LLM Integration**: Integrated Google Gemini (`gemini-flash-latest`) via `@google/genai`.
+- [x] **Parallel Architecture**: "Parallel Refine, Serial Inject" for maximum throughput.
+- [x] **Contextual UI**: Multi-utterance status icons (🧠, ✅) in the Ghost Text bubble.
+- [x] **Visual Polish**: Professional stealth styling with glass-blur effect.
 
-### 1. Intelligence Layer (Text Refinement)
-- [x] **LLM Integration**: Integrated Google Gemini (`gemini-flash-latest`) via `@google/genai` for real-time grammar correction and disfluency removal.
-- [ ] **Context-Awareness**: Use Windows UIA to feed the text *surrounding* the cursor into the LLM.
+## Phase 4: Native Bridge Evolution (Next Steps)
 
-### 2. User Experience Polish
-- [x] **Visual Polish**: Transitioned Ghost Text from "Debug Yellow" to professional stealth styling (glass-blur, subtle colors).
-- [x] **Smart Toggle**: Added 🧠 button to UI to enable/disable LLM refinement.
-- [ ] **Auto-Punctuation**: Fine-tune model settings for natural flow.
-- [ ] **Custom Vocabulary**: Dictionary for technical terms and user names.
+### 1. Context Injection
+- [ ] **Context Awareness**: Use Windows UIA to feed the text *surrounding* the cursor into the LLM so it can complete thoughts accurately.
 
-### 3. Native Bridge Evolution
+### 2. Native Bridge Evolution
 - [ ] **Direct UIA Injection**: Move beyond the clipboard for apps that support UIA ValuePattern.
 - [ ] **Voice Commands**: Implement "Delete last word," "Undo," "New paragraph."
+
+### 3. Polish & Packaging
+- [ ] **Settings Panel**: Allow users to customize hotkeys and model names via UI.
+- [ ] **Installation**: Configure `electron-builder` for one-click Windows installation.

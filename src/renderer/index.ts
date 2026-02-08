@@ -22,7 +22,64 @@ let scaleFactor = 1;
 let ghostTextTimeout: any = null;
 let lastInjectedText = '';
 let lastInjectedTime = 0;
-let isRefining = false; // Track LLM state
+let isRefining = false;
+let nextSequenceId = 0;
+let nextIdToInject = 0;
+const injectionMap = new Map<number, { text: string; turnaround: number }>();
+const pendingUtterances = new Map<number, string>(); // To track current UI state of all sentences
+
+// Track caret position (Recursive Timeout is safer for slow shell calls)
+let pollTimeout: any = null;
+const pollCaret = async () => {
+  if (pollTimeout) clearTimeout(pollTimeout);
+  if (!isActive) {
+    pollTimeout = setTimeout(pollCaret, 1000);
+    return;
+  }
+  try {
+    const pos = await (window as any).electronAPI.getCaretPosition();
+    if (pos && pos.x > 0 && pos.y > 0) {
+      lastCaretPos = pos;
+      // Update Ghost Text position in real-time if it is visible
+      if (parseFloat(ghostText.style.opacity) > 0) {
+        ghostText.style.left = `${pos.x / scaleFactor}px`;
+        ghostText.style.top = `${pos.y / scaleFactor}px`;
+      }
+    }
+  } catch (__e) {
+    // Ignore poll errors
+  }
+  pollTimeout = setTimeout(pollCaret, 150); // Faster polling for stickier tracking
+};
+
+const updateGhostTextUI = () => {
+  if (pendingUtterances.size === 0) {
+    hideGhostText(1000); // Hide after a delay when empty
+    return;
+  }
+
+  // Build a multi-line or combined preview of all pending work
+  const sortedIds = Array.from(pendingUtterances.keys()).sort((a, b) => a - b);
+  const preview = sortedIds.map((id) => pendingUtterances.get(id)).join(' ... ');
+
+  showGhostText(preview);
+};
+
+const processInjectionSequence = async () => {
+  // Check if the next item in the sequence is ready
+  while (injectionMap.has(nextIdToInject)) {
+    const { text, turnaround } = injectionMap.get(nextIdToInject)!;
+    injectionMap.delete(nextIdToInject);
+    pendingUtterances.delete(nextIdToInject); // Remove from UI tracking
+
+    console.log(`[Sequence] Injecting ID ${nextIdToInject}. Total Turnaround: ${turnaround}ms`);
+    await (window as any).electronAPI.injectText(text + ' ');
+
+    nextIdToInject++;
+    pollCaret();
+  }
+  updateGhostTextUI(); // This will trigger hideGhostText if empty
+};
 
 const showGhostText = (text: string) => {
   if (ghostTextTimeout) clearTimeout(ghostTextTimeout);
@@ -39,7 +96,8 @@ const showGhostText = (text: string) => {
   (window as any).electronAPI.getCaretPosition().then((pos: any) => {
     if (pos && pos.x > 0 && pos.y > 0) {
       lastCaretPos = pos;
-      if (ghostText.style.opacity === '1') {
+      // ONLY update if it's still visible
+      if (parseFloat(ghostText.style.opacity) > 0) {
         ghostText.style.left = `${pos.x / scaleFactor}px`;
         ghostText.style.top = `${pos.y / scaleFactor}px`;
       }
@@ -48,8 +106,8 @@ const showGhostText = (text: string) => {
 };
 
 const hideGhostText = (delay = 0) => {
-  // Don't hide if we are waiting for the LLM!
-  if (isRefining) return;
+  // Don't hide if we still have pending work!
+  if (isRefining || pendingUtterances.size > 0) return;
 
   if (ghostTextTimeout) clearTimeout(ghostTextTimeout);
   ghostTextTimeout = setTimeout(() => {
@@ -181,83 +239,101 @@ async function init() {
 
       dgConnection.on(LiveTranscriptionEvents.Transcript, (data: any) => {
         const transcript = data.channel?.alternatives?.[0]?.transcript;
+
         if (transcript && transcript.trim().length > 0) {
           const now = Date.now();
+
           const latency = speechStartTime ? now - speechStartTime : 0;
+
           const turnaround = speechEndTime ? now - speechEndTime : 0;
 
           console.log(
             `Transcript: "${transcript}" (Final: ${data.is_final}, Total: ${latency}ms, Turnaround: ${turnaround}ms)`
           );
+
           transcriptDiv.innerText = transcript;
 
-          // Update Ghost Text position and content
-          showGhostText(transcript);
+          if (!data.is_final) {
+            // Live interim result
+
+            showGhostText(transcript);
+          }
 
           if (data.is_final) {
             const nowTime = Date.now();
+
             if (transcript === lastInjectedText && nowTime - lastInjectedTime < 500) {
               console.log('Skipping fast duplicate final transcript.');
+
               return;
             }
 
             lastInjectedText = transcript;
+
             lastInjectedTime = nowTime;
 
+            const seqId = nextSequenceId++;
+
+            pendingUtterances.set(seqId, isSmartMode ? `${transcript} 🧠...` : transcript);
+
+            updateGhostTextUI();
+
             statusIndicator.style.backgroundColor = '#ffffff';
+
             statusIndicator.style.boxShadow = '0 0 30px #ffffff';
+
             setTimeout(() => {
               statusIndicator.style.backgroundColor = '';
+
               statusIndicator.style.boxShadow = '';
             }, 150);
 
-            const injectPromise = isSmartMode
-              ? (async () => {
-                  isRefining = true;
-                  showGhostText(transcript + ' 🧠...');
-                  try {
-                    const llmStart = Date.now();
-                    const resultObj = await (window as any).electronAPI.refineText(transcript);
-                    const llmEnd = Date.now();
-                    const duration = llmEnd - llmStart;
+            // Refinement Logic (Parallel)
 
-                    const refined = resultObj.text;
-                    const error = resultObj.error;
+            if (isSmartMode) {
+              (async () => {
+                isRefining = true;
 
-                    console.log(
-                      `[LLM] Refinement took ${duration}ms. Success: ${!error} ${error ? `(${error})` : ''}`
-                    );
+                try {
+                  const llmStart = Date.now();
 
-                    isRefining = false;
-                    showGhostText(refined);
-                    console.log(
-                      `Injecting ${error ? 'RAW (Fallback)' : 'REFINED'} Text. Turnaround: ${turnaround + duration}ms`
-                    );
-                    const result = await (window as any).electronAPI.injectText(refined + ' ');
-                    hideGhostText(1500);
-                    return result;
-                  } catch (e) {
-                    console.error('Refinement UI error:', e);
-                    isRefining = false;
-                    console.log(`Injecting Raw Text (Fallback). Turnaround: ${turnaround}ms`);
-                    const result = await (window as any).electronAPI.injectText(transcript + ' ');
-                    hideGhostText(500);
-                    return result;
-                  }
-                })()
-              : (async () => {
-                  console.log(`Injecting Raw Text. Turnaround: ${turnaround}ms`);
-                  const result = await (window as any).electronAPI.injectText(transcript + ' ');
-                  hideGhostText(1000);
-                  return result;
-                })();
-            injectPromise.then(() => {
-              pollCaret();
-            });
-            // Only reset start time if we aren't currently speaking (hangover handled)
+                  const resultObj = await (window as any).electronAPI.refineText(transcript);
+
+                  const duration = Date.now() - llmStart;
+
+                  const refined = resultObj.text;
+
+                  console.log(`[LLM] ID ${seqId} done in ${duration}ms`);
+
+                  // Mark as Ready in the UI
+
+                  pendingUtterances.set(seqId, `${refined} ✅`);
+
+                  updateGhostTextUI();
+
+                  injectionMap.set(seqId, { text: refined, turnaround: turnaround + duration });
+                } catch (e) {
+                  console.error(`[LLM] ID ${seqId} error:`, e);
+
+                  pendingUtterances.set(seqId, transcript); // Remove icon on error
+
+                  injectionMap.set(seqId, { text: transcript, turnaround: turnaround });
+                } finally {
+                  isRefining = false;
+
+                  processInjectionSequence();
+                }
+              })();
+            } else {
+              injectionMap.set(seqId, { text: transcript, turnaround });
+
+              processInjectionSequence();
+            }
+
             if (!isSpeaking) {
               speechStartTime = 0;
             }
+
             speechEndTime = 0;
           }
         } else {
@@ -490,29 +566,6 @@ async function init() {
       }
     });
 
-    // Debug: Track caret position (Recursive Timeout is safer for slow shell calls)
-    let pollTimeout: any = null;
-    const pollCaret = async () => {
-      if (pollTimeout) clearTimeout(pollTimeout);
-      if (!isActive) {
-        pollTimeout = setTimeout(pollCaret, 1000);
-        return;
-      }
-      try {
-        const pos = await (window as any).electronAPI.getCaretPosition();
-        if (pos && pos.x > 0 && pos.y > 0) {
-          lastCaretPos = pos;
-          // Update Ghost Text position in real-time if it is visible
-          if (ghostText.style.opacity === '1') {
-            ghostText.style.left = `${pos.x / scaleFactor}px`;
-            ghostText.style.top = `${pos.y / scaleFactor}px`;
-          }
-        }
-      } catch (__e) {
-        // Ignore poll errors
-      }
-      pollTimeout = setTimeout(pollCaret, 150); // Faster polling for stickier tracking
-    };
     pollCaret();
   } catch (error: any) {
     console.error('Initialization failed:', error);
