@@ -19,9 +19,9 @@
     - [x] **Stability**: Auto-reconnection logic for idle connections.
 
 ## 3. Native Bridge & Injection (The "Ghost Keyboard")
-- [ ] **Focus Management**:
-    - [ ] Research/Implement native window detection to avoid stealing focus.
-    - [ ] Set `setIgnoreMouseEvents(true)` for the overlay (pending UI finalization).
+- [x] **Focus Management**:
+    - [x] **Non-Focusing Window**: Configured `focusable: false` and `showInactive()`.
+    - [x] Clicking UI elements no longer steals focus from the target application.
 - [x] **Text Injection Strategies**:
     - [x] **Clipboard Dance**: Save clip -> Copy -> `Ctrl+V` (PowerShell/COM) -> Restore clip.
     - [x] **Stutter Fix**: Resolved duplicate audio frame at speech start.
@@ -34,7 +34,7 @@
 - [x] **Visual Feedback**:
     - [x] Multi-state indicator (Blue=Ready, Pulsing Green=Listening, White=Success).
     - [x] Real-time transcript display in UI.
-    - [x] **Language Toggle**: Support for EN (Nova-3) and ZH (Nova-2).
+    - [x] **Language Toggle**: Support for EN (Nova-3) and ZH (Nova-2) with hover-transparency.
 
 ## 5. Logic & State Management
 - [x] **State Management**: Implementation of `isSpeaking` logic, `isActive` toggle, and hangover timer.

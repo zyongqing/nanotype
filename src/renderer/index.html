@@ -53,6 +53,11 @@
         gap: 4px;
         margin-bottom: 8px;
         -webkit-app-region: no-drag;
+        opacity: 0.3; /* Dim by default */
+        transition: opacity 0.3s;
+      }
+      .controls:hover {
+        opacity: 1; /* Brighten on hover */
       }
       button {
         background: rgba(68, 68, 68, 0.6);

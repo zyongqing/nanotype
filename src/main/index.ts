@@ -32,6 +32,7 @@ function createWindow(): void {
     transparent: true,
     alwaysOnTop: true,
     skipTaskbar: true,
+    focusable: false, // Prevents focus stealing
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -39,7 +40,7 @@ function createWindow(): void {
   });
 
   mainWindow.on('ready-to-show', () => {
-    mainWindow.show();
+    mainWindow.showInactive(); // Show without taking focus
   });
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
