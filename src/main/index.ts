@@ -13,8 +13,33 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils';
 import * as dotenv from 'dotenv';
 import { exec } from 'child_process';
 import { getCaretPosition } from './windows-interop';
+import { GoogleGenAI } from '@google/genai';
+import { HttpsProxyAgent } from 'https-proxy-agent';
 
 dotenv.config();
+
+// Initialize Gemini with the new @google/genai SDK
+let genAI: any = null;
+const modelName = 'gemini-flash-latest';
+
+if (process.env.GEMINI_API_KEY) {
+  const proxyUrl = process.env.HTTPS_PROXY || process.env.HTTP_PROXY;
+
+  if (proxyUrl) {
+    console.log(`[Main] Using Proxy for Gemini: ${proxyUrl}`);
+    const agent = new HttpsProxyAgent(proxyUrl);
+    const nodeFetch = require('node-fetch');
+
+    // @ts-expect-error - overriding global fetch for SDK
+    global.fetch = (url: any, options: any) => {
+      return nodeFetch(url, { ...options, agent });
+    };
+  }
+
+  genAI = new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+  });
+}
 
 function createWindow(): void {
   const primaryDisplay = screen.getPrimaryDisplay();
@@ -32,7 +57,7 @@ function createWindow(): void {
     transparent: true,
     alwaysOnTop: true,
     skipTaskbar: true,
-    focusable: true, // Re-enable for DevTools access
+    focusable: false, // Prevents focus stealing - essential for injection
     hasShadow: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -110,6 +135,28 @@ if (!gotTheLock) {
 
     ipcMain.handle('get-scale-factor', () => {
       return screen.getPrimaryDisplay().scaleFactor;
+    });
+
+    ipcMain.handle('refine-text', async (_, text: string) => {
+      if (!genAI) return text;
+      try {
+        const prompt = `You are a text refinement engine. Fix grammar, punctuation, and remove fillers like "um", "uh". Output ONLY the refined text. Input: "${text}"`;
+
+        const result = await Promise.race([
+          genAI.models.generateContent({
+            model: modelName,
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('Gemini Timeout')), 5000)),
+        ]);
+
+        const refined = result.text;
+        const cleaned = refined.trim().replace(/^"|"$/g, '');
+        return cleaned;
+      } catch (e: any) {
+        console.error('[Main] Gemini Error:', e.message || e);
+        return text;
+      }
     });
 
     ipcMain.handle('get-caret-position', async () => {

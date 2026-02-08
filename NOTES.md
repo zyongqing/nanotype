@@ -64,6 +64,11 @@ This document captures the "Why" behind the "How." It archives specific technica
 
 ## 5. Build & Environment
 
+### Gemini Intelligence Layer
+- **SDK**: Migrated to `@google/genai` for the latest Gemini features.
+- **Model**: Standardized on `gemini-flash-latest` for the optimal balance of speed and intelligence.
+- **Proxy Workaround**: Standard Node.js `fetch` often ignores system proxy settings. Resolved by patching `global.fetch` with `node-fetch@2` and `https-proxy-agent` to force all API traffic through the configured proxy.
+
 ### Electron v30+ & ESLint v9
 - **Decision**: Migrated to `eslint.config.mjs` (Flat Config).
 - **Setup**: Included `globals` package to explicitly define `AudioWorkletProcessor` and `registerProcessor` as globals, as these are often missed by standard browser/node environments.

@@ -5,6 +5,7 @@ const statusIndicator = document.getElementById('status')!;
 const transcriptDiv = document.getElementById('transcript')!;
 const btnEn = document.getElementById('btn-en')!;
 const btnZh = document.getElementById('btn-zh')!;
+const btnSmart = document.getElementById('btn-smart')!;
 const ghostText = document.getElementById('ghost-text')!;
 const orbContainer = document.getElementById('orb-container')!;
 
@@ -15,6 +16,7 @@ let dgConnection: any;
 let currentLanguage = 'en-US';
 let currentModel = 'nova-3';
 let isActive = true; // Global active state
+let isSmartMode = false;
 let lastCaretPos: { x: number; y: number; height: number } | null = null;
 let scaleFactor = 1;
 let ghostTextTimeout: any = null;
@@ -189,27 +191,53 @@ async function init() {
           showGhostText(transcript);
 
           if (data.is_final) {
-            const now = Date.now();
-            // Only skip duplicates if they happen within 500ms (debouncing)
-            if (transcript === lastInjectedText && now - lastInjectedTime < 500) {
+            const nowTime = Date.now();
+            if (transcript === lastInjectedText && nowTime - lastInjectedTime < 500) {
               console.log('Skipping fast duplicate final transcript.');
               return;
             }
 
-            console.log(`Injecting. Turnaround from speech end: ${turnaround}ms`);
             lastInjectedText = transcript;
-            lastInjectedTime = now;
+            lastInjectedTime = nowTime;
 
-            hideGhostText(1000); // Wait 1s before hiding
-            // Flash white on injection
             statusIndicator.style.backgroundColor = '#ffffff';
             statusIndicator.style.boxShadow = '0 0 30px #ffffff';
             setTimeout(() => {
               statusIndicator.style.backgroundColor = '';
               statusIndicator.style.boxShadow = '';
             }, 150);
-            (window as any).electronAPI.injectText(transcript + ' ').then(() => {
-              pollCaret(); // Force update after cursor moves from injection
+
+            const injectPromise = isSmartMode
+              ? (async () => {
+                  showGhostText(transcript + ' 🧠...');
+                  try {
+                    const llmStart = Date.now();
+                    const refined = await (window as any).electronAPI.refineText(transcript);
+                    const llmEnd = Date.now();
+                    const duration = llmEnd - llmStart;
+                    console.log(`[LLM] Refinement took ${duration}ms`);
+                    showGhostText(refined);
+                    console.log(`Injecting Refined Text. Turnaround: ${turnaround + duration}ms`);
+                    const result = await (window as any).electronAPI.injectText(refined + ' ');
+                    hideGhostText(1500);
+                    return result;
+                  } catch (e) {
+                    console.error('Refinement UI error:', e);
+                    console.log(`Injecting Raw Text (Fallback). Turnaround: ${turnaround}ms`);
+                    const result = await (window as any).electronAPI.injectText(transcript + ' ');
+                    hideGhostText(500);
+                    return result;
+                  }
+                })()
+              : (async () => {
+                  console.log(`Injecting Raw Text. Turnaround: ${turnaround}ms`);
+                  const result = await (window as any).electronAPI.injectText(transcript + ' ');
+                  hideGhostText(1000);
+                  return result;
+                })();
+
+            injectPromise.then(() => {
+              pollCaret();
             });
             // Only reset start time if we aren't currently speaking (hangover handled)
             if (!isSpeaking) {
@@ -243,6 +271,11 @@ async function init() {
 
     btnEn.addEventListener('click', () => switchLanguage('en-US', 'nova-3'));
     btnZh.addEventListener('click', () => switchLanguage('zh-CN', 'nova-2'));
+    btnSmart.addEventListener('click', () => {
+      isSmartMode = !isSmartMode;
+      btnSmart.classList.toggle('active', isSmartMode);
+      console.log(`Smart Mode: ${isSmartMode ? 'ON' : 'OFF'}`);
+    });
 
     setupDeepgram();
 
@@ -460,7 +493,7 @@ async function init() {
             ghostText.style.top = `${pos.y / scaleFactor}px`;
           }
         }
-      } catch (_e) {
+      } catch (__e) {
         // Ignore poll errors
       }
       pollTimeout = setTimeout(pollCaret, 150); // Faster polling for stickier tracking

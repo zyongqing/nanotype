@@ -9,4 +9,5 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getCaretPosition: () => ipcRenderer.invoke('get-caret-position'),
   getScaleFactor: () => ipcRenderer.invoke('get-scale-factor'),
   setIgnoreMouse: (ignore: boolean) => ipcRenderer.send('set-ignore-mouse', ignore),
+  refineText: (text: string) => ipcRenderer.invoke('refine-text', text),
 });

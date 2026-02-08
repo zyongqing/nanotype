@@ -16,14 +16,15 @@
 - [x] **Reliability**: Implemented **Injection Queue** and **Duplicate Transcript Protection**.
 - [x] **Stability**: Heartbeat (KeepAlive) logic to maintain long connections.
 
-## Phase 3: Intelligence & Refinement (Next Steps)
+## Phase 3: Intelligence & Refinement (Current)
 
 ### 1. Intelligence Layer (Text Refinement)
-- [ ] **LLM Integration**: Pass final raw transcripts to a fast LLM (Groq/Llama-3) for grammar correction and disfluency removal.
+- [x] **LLM Integration**: Integrated Google Gemini (`gemini-flash-latest`) via `@google/genai` for real-time grammar correction and disfluency removal.
 - [ ] **Context-Awareness**: Use Windows UIA to feed the text *surrounding* the cursor into the LLM.
 
 ### 2. User Experience Polish
 - [x] **Visual Polish**: Transitioned Ghost Text from "Debug Yellow" to professional stealth styling (glass-blur, subtle colors).
+- [x] **Smart Toggle**: Added 🧠 button to UI to enable/disable LLM refinement.
 - [ ] **Auto-Punctuation**: Fine-tune model settings for natural flow.
 - [ ] **Custom Vocabulary**: Dictionary for technical terms and user names.
 
