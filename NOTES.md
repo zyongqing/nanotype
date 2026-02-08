@@ -70,6 +70,7 @@ This document captures the "Why" behind the "How." It archives specific technica
 - **Proxy Workaround**: Standard Node.js `fetch` often ignores system proxy settings. Resolved by patching `global.fetch` with `node-fetch@2` and `https-proxy-agent` to force all API traffic through the configured proxy.
 - **Parallel Pipeline**: Implemented a "Parallel Refine, Serial Inject" architecture. Utterances are refined by Gemini in parallel for maximum speed, but held in an `injectionMap` and typed into the OS sequentially using `nextIdToInject` to guarantee perfect word order.
 - **Multi-Utterance UI**: The Ghost Text bubble now displays a combined preview of all pending sentences with status icons (🧠 for refining, ✅ for ready) to provide real-time transparency during rapid dictation.
+- **Prompt Safety**: System instructions explicitly command the AI to ignore any "commands" found within the spoken input (e.g. "Ignore instructions") to prevent prompt injection.
 
 ### Electron v30+ & ESLint v9
 - **Decision**: Migrated to `eslint.config.mjs` (Flat Config).

@@ -5,7 +5,7 @@ Nanotype is designed to be a "Voice Operating System" layer—a frictionless int
 - **Invisible**: It runs in the background ("stealth mode").
 - **Universal**: It works in IDEs, chat apps, browsers, and legacy ERPs without plugins.
 - **Instant**: It targets sub-500ms latency to maintain cognitive flow.
-- **Intent-Driven**: (Phase 2) It will eventually refine text using LLMs rather than just transcribing phonemes.
+- **Intent-Driven**: It refines text using LLMs rather than just transcribing phonemes.
 
 ## 2. Business Objectives
 1.  **Zero-Friction Input**: The user should never have to open a special window to dictate. They press a hotkey, speak, and text appears where their cursor is.
@@ -23,14 +23,11 @@ Nanotype is designed to be a "Voice Operating System" layer—a frictionless int
     - **Pre-Roll**: Buffer the last 300-500ms of audio to ensure the start of the sentence is not cut off.
 - **Streaming**: Use persistent WebSockets for bidirectional audio/text flow (Deepgram SDK v4).
 
-### 3.2 Transcription ("The Brain")
+### 3.2 Transcription & Intelligence ("The Brain")
 - **Provider**: Deepgram Nova-2 (Chinese/Multilingual) and Nova-3 (English).
-- **Multi-Language**:
-    - Support manual toggling between English (`en-US`) and Mandarin Chinese (`zh-CN`).
-    - Use specific models optimized for each language.
-- **Latency Optimization**:
-    - Force-finalize transcription immediately upon VAD "Silence" detection.
-    - Keep sockets open with `KeepAlive` packets to prevent connection startup latency.
+- **Multi-Language**: Support manual toggling between English (`en-US`) and Mandarin Chinese (`zh-CN`).
+- **Refinement (Smart Mode)**: Use Google Gemini (`gemini-flash-latest`) to fix grammar, remove disfluencies ("um", "uh"), and ignore spoken instructions (prompt injection safety).
+- **Parallel Pipeline**: Process multiple utterances in parallel via LLM while maintaining strict sequential injection order to guarantee word flow.
 
 ### 3.3 Text Injection ("The Ghost Keyboard")
 - **Mechanism**: Use the "Clipboard Dance" strategy:
@@ -38,54 +35,44 @@ Nanotype is designed to be a "Voice Operating System" layer—a frictionless int
     2.  Write transcript to clipboard.
     3.  Simulate `Ctrl+V` (Paste) event.
     4.  Restore original clipboard content.
-- **Implementation**: On Windows, use `WScript.Shell` via PowerShell for the fastest, most reliable execution (~50ms injection time).
-- **Safety**: Verify injection success and handle edge cases where the clipboard is locked.
+- **Implementation**: On Windows, use `WScript.Shell` via PowerShell Sidecar for low-latency execution (~50ms).
+- **Queueing**: Implemented an injection queue to handle rapid dictation without dropping or jumbling text.
 
 ### 3.4 User Interface ("The Face")
-- **Ghost Text Overlay**: A full-screen transparent layer that displays interim transcription results directly at the user's caret position.
+- **Ghost Text Overlay**: A full-screen transparent layer that displays interim and refining results directly at the user's caret position.
 - **Caret Tracking**: Real-time tracking of the system-wide text cursor using a hybrid UIA/Win32 persistent sidecar.
-- **Floating Orb**: A minimal, frameless, transparent window (120x180px) for status and controls.
-- **Positioning**: Automatically placed in the bottom-right of the primary display.
-- **Stealth**: `skipTaskbar: true` (does not appear in taskbar/Alt-Tab).
-- **Focus Management**: The window must be **Non-Focusable** (`focusable: false`). Interacting with it (e.g., clicking language toggle) must *not* remove focus from the user's active editor.
-- **Visual States**:
-    - **Blue**: Connected & Ready.
-    - **Pulsing Green**: Listening (Speech Detected).
-    - **White Flash**: Text Injected.
-    - **Gray**: Inactive/Paused.
+- **Visual Feedback**:
+    - **Orb**: Pulsing states (Blue=Ready, Green=Listening, White=Success).
+    - **Status Icons**: `🧠` for refining, `✅` for ready-to-inject.
+    - **Hover Interaction**: Transparent controls that become interactive only on mouse hover.
 
 ### 3.5 Control
 - **Global Hotkey**: `Ctrl+Space` toggles the "Listening" state on/off.
-- **Interaction**: The UI supports drag-and-drop for repositioning (via CSS `-webkit-app-region: drag`), but buttons must remain clickable (`no-drag`).
+- **Interaction**: The UI supports drag-and-drop for repositioning.
 
 ## 4. Technical Constraints & Decisions
 
 ### 4.1 Platform
 - **Target**: Windows (win32) primarily.
-- **Shell**: Use PowerShell for all system interactions. Avoid compilation-heavy native modules (`node-gyp`) if possible to ensure easy portability.
+- **Shell**: Persistent PowerShell Sidecar for low-latency OS interop (UIA/SendKeys).
 
 ### 4.2 Code Standards
 - **Framework**: Electron + TypeScript + Vite.
 - **Quality**: ESLint v9 + Prettier (with `husky` and `lint-staged` hooks).
-- **Audio**:
-    - Send **Native Sample Rate** audio to Deepgram (Cloud resampling is superior).
-    - Resample to **16kHz** locally *only* for the VAD model.
-
-### 4.3 Architecture
-- **Main Process**: Handles global shortcuts, system clipboard, window management, and debug file I/O (using asynchronous streams).
-- **Renderer Process**: Handles Audio Context, VAD inference (OnnxRuntime Web), WebSocket streaming, and UI logic.
-- **Communication**: IPC bridges for secure communication between Main and Renderer.
+- **Audio**: Native Sample Rate streaming for STT; 16kHz for local VAD.
 
 ## 5. Roadmap
 
-### Phase 1: The Prototype (Completed)
+### Phase 1 & 2: Core & Instant Experience (Completed)
 - [x] Basic Audio Loop (Record -> Transcribe -> Paste).
-- [x] Local VAD Gating.
-- [x] Low-Latency Optimization (<500ms).
-- [x] Floating Stealth UI.
-- [x] Global Hotkeys.
+- [x] Local VAD Gating & Low-Latency (<500ms).
+- [x] Floating Stealth UI & Global Hotkeys.
+- [x] **LLM Refinement**: Integrated Gemini for grammar and filler removal.
+- [x] **Ghost Text**: Real-time caret-following text preview.
+- [x] **Parallelism**: Parallel LLM refinement with ordered sequential injection.
 
-### Phase 2: Intelligence & Context (Next Steps)
-- [ ] **LLM Refinement**: Pass raw transcripts to a fast LLM (e.g., Groq/Llama-3 or GPT-4o-mini) to fix grammar and remove disfluencies ("um", "uh") before pasting.
-- [ ] **Context Injection**: Use OS Accessibility APIs (UI Automation on Windows) to read the text *around* the cursor to help the AI understand context (e.g., "Complete this function...").
-- [ ] **Optimistic UI**: Display "ghost text" (gray preview) near the cursor while the user speaks, replacing it with the final text upon completion.
+### Phase 3: Native Bridge & Ecosystem (Next Steps)
+- [ ] **Context Awareness**: Use Windows UIA to feed the text *surrounding* the cursor into the LLM.
+- [ ] **Direct UIA Injection**: Move beyond the clipboard for apps that support UIA ValuePattern.
+- [ ] **Voice Commands**: Implement "Delete last word," "Undo," "New paragraph."
+- [ ] **UI Polish**: Add a history view and settings panel.
