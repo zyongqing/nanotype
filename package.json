@@ -49,6 +49,7 @@
     "@electron-toolkit/utils": "^4.0.0",
     "@types/ws": "^8.18.1",
     "dotenv": "^17.2.4",
+    "electron-edge-js": "^40.0.1",
     "onnxruntime-web": "^1.24.1",
     "ws": "^8.19.0"
   }

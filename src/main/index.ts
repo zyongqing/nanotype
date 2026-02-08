@@ -12,35 +12,46 @@ import { join } from 'path';
 import { electronApp, optimizer, is } from '@electron-toolkit/utils';
 import * as dotenv from 'dotenv';
 import { exec } from 'child_process';
+import { getCaretPosition } from './windows-interop';
 
 dotenv.config();
 
 function createWindow(): void {
-  const { width, height } = screen.getPrimaryDisplay().workAreaSize;
-  const windowWidth = 120;
-  const windowHeight = 180;
+  const primaryDisplay = screen.getPrimaryDisplay();
+  const { width, height } = primaryDisplay.bounds;
 
   // Create the browser window.
   const mainWindow = new BrowserWindow({
-    width: windowWidth,
-    height: windowHeight,
-    x: width - windowWidth - 20,
-    y: height - windowHeight - 20,
+    width: width,
+    height: height,
+    x: 0,
+    y: 0,
     show: false,
     autoHideMenuBar: true,
     frame: false,
     transparent: true,
     alwaysOnTop: true,
     skipTaskbar: true,
-    focusable: false, // Prevents focus stealing
+    focusable: true, // Re-enable for DevTools access
+    hasShadow: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
     },
   });
 
+  // Make the window click-through by default
+  mainWindow.setIgnoreMouseEvents(true, { forward: true });
+
+  ipcMain.on('set-ignore-mouse', (_, ignore: boolean) => {
+    mainWindow.setIgnoreMouseEvents(ignore, { forward: true });
+  });
+
   mainWindow.on('ready-to-show', () => {
-    mainWindow.showInactive(); // Show without taking focus
+    mainWindow.showInactive();
+    if (is.dev) {
+      mainWindow.webContents.openDevTools({ mode: 'detach' });
+    }
   });
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
@@ -97,30 +108,59 @@ if (!gotTheLock) {
 
     ipcMain.handle('get-api-key', () => process.env.DEEPGRAM_API_KEY);
 
-    ipcMain.handle('inject-text', async (_, text: string) => {
+    ipcMain.handle('get-scale-factor', () => {
+      return screen.getPrimaryDisplay().scaleFactor;
+    });
+
+    ipcMain.handle('get-caret-position', async () => {
+      try {
+        return await getCaretPosition();
+      } catch (e) {
+        console.error(e);
+        return null;
+      }
+    });
+
+    const injectionQueue: string[] = [];
+    let isProcessingQueue = false;
+
+    const processQueue = async () => {
+      if (isProcessingQueue || injectionQueue.length === 0) return;
+      isProcessingQueue = true;
+
+      const text = injectionQueue.shift()!;
       const startTime = Date.now();
       const oldText = clipboard.readText();
       clipboard.writeText(text);
 
       // Give the OS a tiny moment to register the clipboard change
       setTimeout(() => {
-        // Using WScript.Shell is generally more reliable for SendKeys than the Forms assembly
         const command = `powershell -Command "(New-Object -ComObject WScript.Shell).SendKeys('^v')"`;
 
-        exec(command, (error, _stdout, _stderr) => {
+        exec(command, (error) => {
           if (error) {
             console.error(`[Main] Injection Error: ${error}`);
-            return;
           }
 
-          // Wait longer before restoring clipboard to ensure the paste operation finished
+          // Wait before restoring clipboard and continuing to next item
           setTimeout(() => {
             clipboard.writeText(oldText);
             const duration = Date.now() - startTime;
-            console.log(`[Main] Injection cycle took ${duration}ms.`);
-          }, 600); // Increased from 400ms
+            console.log(
+              `[Main] Injection cycle took ${duration}ms. Queue remaining: ${injectionQueue.length}`
+            );
+
+            isProcessingQueue = false;
+            processQueue(); // Process next item in queue
+          }, 600);
         });
-      }, 50); // Small pre-paste delay
+      }, 50);
+    };
+
+    ipcMain.handle('inject-text', async (_, text: string) => {
+      console.log(`[Main] Queueing text: "${text}"`);
+      injectionQueue.push(text);
+      processQueue();
     });
 
     // Debug: Save audio chunks to WAV

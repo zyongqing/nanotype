@@ -5,6 +5,8 @@ const statusIndicator = document.getElementById('status')!;
 const transcriptDiv = document.getElementById('transcript')!;
 const btnEn = document.getElementById('btn-en')!;
 const btnZh = document.getElementById('btn-zh')!;
+const ghostText = document.getElementById('ghost-text')!;
+const orbContainer = document.getElementById('orb-container')!;
 
 let vad: VAD;
 let deepgram: any;
@@ -13,6 +15,32 @@ let dgConnection: any;
 let currentLanguage = 'en-US';
 let currentModel = 'nova-3';
 let isActive = true; // Global active state
+let lastCaretPos: { x: number; y: number; height: number } | null = null;
+let scaleFactor = 1;
+let ghostTextTimeout: any = null;
+let lastInjectedText = '';
+
+const showGhostText = (text: string) => {
+  if (ghostTextTimeout) clearTimeout(ghostTextTimeout);
+  ghostText.style.opacity = '1';
+  ghostText.innerText = text;
+  // Position is now updated in the pollCaret loop for real-time tracking
+};
+
+const hideGhostText = (delay = 0) => {
+  if (ghostTextTimeout) clearTimeout(ghostTextTimeout);
+  ghostTextTimeout = setTimeout(() => {
+    ghostText.style.opacity = '0';
+  }, delay);
+};
+
+// Handle Mouse Ignore logic for the full-screen overlay
+orbContainer.addEventListener('mouseenter', () => {
+  (window as any).electronAPI.setIgnoreMouse(false);
+});
+orbContainer.addEventListener('mouseleave', () => {
+  (window as any).electronAPI.setIgnoreMouse(true);
+});
 
 const workletCode = `
 class AudioProcessor extends AudioWorkletProcessor {
@@ -45,6 +73,9 @@ registerProcessor('audio-processor', AudioProcessor);
 async function init() {
   console.log('Initializing audio pipeline (System Rate + Resampling + Debug)...');
   try {
+    scaleFactor = await (window as any).electronAPI.getScaleFactor();
+    console.log(`DPI Scale Factor: ${scaleFactor}`);
+
     const apiKey = await (window as any).electronAPI.getApiKey();
     if (!apiKey || apiKey === 'your_api_key_here' || apiKey.trim() === '') {
       transcriptDiv.innerText = 'Error: Valid Deepgram API key not found in .env';
@@ -137,8 +168,17 @@ async function init() {
           );
           transcriptDiv.innerText = transcript;
 
+          // Update Ghost Text position and content
+          showGhostText(transcript);
+
           if (data.is_final) {
+            if (transcript === lastInjectedText) {
+              console.log('Skipping duplicate final transcript.');
+              return;
+            }
             console.log(`Injecting. Turnaround from speech end: ${turnaround}ms`);
+            lastInjectedText = transcript;
+            hideGhostText(1000); // Wait 1s before hiding
             // Flash white on injection
             statusIndicator.style.backgroundColor = '#ffffff';
             statusIndicator.style.boxShadow = '0 0 30px #ffffff';
@@ -147,7 +187,10 @@ async function init() {
               statusIndicator.style.boxShadow = '';
             }, 150);
             (window as any).electronAPI.injectText(transcript + ' ');
-            speechStartTime = 0;
+            // Only reset start time if we aren't currently speaking (hangover handled)
+            if (!isSpeaking) {
+              speechStartTime = 0;
+            }
             speechEndTime = 0;
           }
         } else {
@@ -203,10 +246,14 @@ async function init() {
     workletNode.port.onmessage = async (event) => {
       if (!isActive) {
         statusIndicator.classList.remove('ready', 'listening');
+
+        hideGhostText();
+
         return;
       }
 
       // Ensure ready class is present if active
+
       if (dgConnection && dgConnection.getReadyState() === 1) {
         statusIndicator.classList.add('ready');
       }
@@ -214,54 +261,82 @@ async function init() {
       const audioFrame = event.data; // Float32Array (System Rate)
 
       // 1. High-quality Int16 for Deepgram/Debug
+
       const highQualInt16 = new Int16Array(audioFrame.length);
+
       for (let i = 0; i < audioFrame.length; i++) {
         highQualInt16[i] = Math.max(-1, Math.min(1, audioFrame[i])) * 0x7fff;
       }
 
       // 2. Resample to 16kHz ONLY for VAD
+
       const outputLength = Math.floor(audioFrame.length / ratio);
+
       const resampledFrameVAD = new Float32Array(outputLength);
+
       for (let i = 0; i < outputLength; i++) {
         const idx = Math.floor(i * ratio);
+
         if (idx < audioFrame.length) {
           resampledFrameVAD[i] = audioFrame[idx];
         }
       }
 
       // Ring Buffer (High Quality)
+
       preRollBuffer.push(highQualInt16);
+
       if (preRollBuffer.length > PRE_ROLL_CHUNKS) preRollBuffer.shift();
 
       // 3. VAD Accumulator
+
       const newAcc = new Float32Array(vadAccumulator.length + resampledFrameVAD.length);
+
       newAcc.set(vadAccumulator);
+
       newAcc.set(resampledFrameVAD, vadAccumulator.length);
+
       vadAccumulator = newAcc;
 
       // Process in 512 chunks
+
       let maxProb = 0;
+
       while (vadAccumulator.length >= 512) {
         const chunk = vadAccumulator.slice(0, 512);
+
         vadAccumulator = vadAccumulator.slice(512);
 
         const prob = await vad.process(chunk);
+
         if (prob > maxProb) maxProb = prob;
       }
 
       if (maxProb > 0.5) {
         if (hangoverTimeout) {
+          console.log('Speech RESUMED (Hangover cleared)');
+
           clearTimeout(hangoverTimeout);
 
           hangoverTimeout = null;
+
+          if (ghostTextTimeout) clearTimeout(ghostTextTimeout); // Clear here too
+
+          speechEndTime = 0;
+
+          if (speechStartTime === 0) {
+            speechStartTime = Date.now();
+          }
         }
 
         if (!isSpeaking) {
           console.log('Speech STARTED');
 
+          if (ghostTextTimeout) clearTimeout(ghostTextTimeout); // Cancel any pending hide
+
           speechStartTime = Date.now();
 
-          speechEndTime = 0; // Reset end time
+          speechEndTime = 0;
 
           isSpeaking = true;
 
@@ -310,12 +385,16 @@ async function init() {
           statusIndicator.classList.remove('listening');
 
           hangoverTimeout = null;
+
+          hideGhostText(1000); // Wait 1s before fading out
         }, 1500);
       }
 
       if (isSpeaking && dgConnection.getReadyState() === 1) {
         dgConnection.send(highQualInt16);
+
         // Debug: Save audio
+
         (window as any).electronAPI.saveAudioChunk(highQualInt16.buffer, systemSampleRate);
       }
     };
@@ -324,14 +403,42 @@ async function init() {
 
     (window as any).electronAPI.onToggleDictation(() => {
       isActive = !isActive;
+
       console.log(`Dictation state changed: ${isActive ? 'ACTIVE' : 'INACTIVE'}`);
+
       if (!isActive) {
         statusIndicator.classList.remove('ready', 'listening');
+
         transcriptDiv.innerText = 'Paused (Press Ctrl+Space to resume)';
+
+        hideGhostText();
       } else {
         transcriptDiv.innerText = 'Resumed! Ready...';
       }
     });
+
+    // Debug: Track caret position (Recursive Timeout is safer for slow shell calls)
+    const pollCaret = async () => {
+      if (!isActive) {
+        setTimeout(pollCaret, 1000);
+        return;
+      }
+      try {
+        const pos = await (window as any).electronAPI.getCaretPosition();
+        if (pos) {
+          lastCaretPos = pos;
+          // Update Ghost Text position in real-time if it is visible
+          if (ghostText.style.opacity === '1') {
+            ghostText.style.left = `${pos.x / scaleFactor}px`;
+            ghostText.style.top = `${pos.y / scaleFactor}px`;
+          }
+        }
+      } catch (e) {
+        // console.error('Caret poll error:', e);
+      }
+      setTimeout(pollCaret, 150); // Faster polling for stickier tracking
+    };
+    pollCaret();
   } catch (error: any) {
     console.error('Initialization failed:', error);
     transcriptDiv.innerText = 'Initialization failed: ' + error.message;

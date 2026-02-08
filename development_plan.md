@@ -1,46 +1,35 @@
-# Phase 1 Development Plan: The "Typing" Dictaphone Prototype
+# Nanotype Development Plan
 
-## 1. Project Initialization & Infrastructure
-- [x] **Scaffold Electron App**: Initialize a new TypeScript-based Electron project using Vite.
-- [x] **Configure Build System**: Set up `electron-builder` and `electron-vite`.
-- [x] **Security**: Initial setup (Context Isolation, Preload).
-- [x] **Development Environment**: Configured ESLint v9, Prettier, and Git hooks for Windows-first development.
+## Phase 1: The Prototype (Completed)
+- [x] **Scaffold & Build**: Electron + Vite + TypeScript setup.
+- [x] **Audio ears**: MediaDevices + Silero VAD v6.2.
+- [x] **Core Brain**: WebSocket streaming to Deepgram Nova-2/3.
+- [x] **Ghost Keyboard**: Clipboard Dance via PowerShell (WScript.Shell).
+- [x] **Stealth UI**: Floating Orb + Always-on-Top + Focus Safety.
+- [x] **Language Support**: Manual EN/ZH toggle with specific models.
+- [x] **Latency Optimization**: Sub-500ms turnaround achieved via aggressive flushes.
 
-## 2. Audio Pipeline (The "Ears")
-- [x] **Audio Capture**: Implement `MediaDevices.getUserMedia` with noise suppression.
-- [x] **Local VAD Integration**:
-    - [x] Silero VAD v6.2 (ONNX) in Renderer.
-    - [x] Audio Worklet for low-latency processing.
-    - [x] Ring Buffer (Pre-roll) to capture start of speech.
-- [x] **Streaming Architecture**:
-    - [x] WebSocket connection to Deepgram Nova-2/Nova-3 (SDK v4).
-    - [x] Gated streaming (only send audio when VAD is active).
-    - [x] **Dual-Rate Processing**: Native 48kHz for STT accuracy, 16kHz for local VAD.
-    - [x] **Stability**: Auto-reconnection and KeepAlive logic implemented.
+## Phase 2: The "Instant" Streaming Experience (Current)
 
-## 3. Native Bridge & Injection (The "Ghost Keyboard")
-- [x] **Focus Management**:
-    - [x] **Non-Focusing Window**: Configured `focusable: false` and `showInactive()`.
-    - [x] UI elements no longer steal focus from the target application.
-- [x] **Text Injection Strategies**:
-    - [x] **Clipboard Dance**: Save clip -> Copy -> `Ctrl+V` (PowerShell/COM) -> Restore clip.
-    - [x] **Optimization**: Switched to `WScript.Shell` for reliable, fast injection (~50-100ms).
+### 1. Optimistic UI (Ghost Text)
+- [x] **Real-time Preview**: Implemented floating text bubble.
+- [x] **Ghost Overlay**: Caret-following text bubble implemented with sub-250ms polling.
+- [ ] **Visual Polish**: Revert from "Debug Yellow" to professional stealth styling.
 
-## 4. User Interface (The "Face")
-- [x] **Overlay Window**:
-    - [x] Set `alwaysOnTop: true`, `frame: false`, `transparent: true`.
-    - [x] **Floating Orb UI**: Small compact orb in bottom-right corner.
-    - [x] **Native Feel**: `skipTaskbar: true` and window dragging.
-- [x] **Visual Feedback**:
-    - [x] Multi-state indicator (Blue=Ready, Pulsing Green=Listening, White=Success).
-    - [x] Real-time transcript display in UI.
-    - [x] **Language Toggle**: Support for EN (Nova-3) and ZH (Nova-2) with hover-transparency.
+### 2. Native Bridge Upgrade (Windows UIA)
+- [ ] **Direct Injection**: Move beyond the "Clipboard Dance" by implementing Windows **UI Automation (UIA)**.
+- [x] **Caret Tracking**: Hybrid UIA + Win32 implementation with DPI scaling support.
+- [x] **Reliability**: Implemented **Injection Queue** to handle rapid successive utterances.
 
-## 5. Logic & State Management
-- [x] **State Management**: Implementation of `isSpeaking` logic, `isActive` toggle, and hangover timer.
-- [x] **Hotkeys**: Registered `Ctrl+Space` global shortcut to toggle dictation state.
+### 3. Intelligence Layer (Text Refinement)
+- [ ] **LLM Integration**: Pass the final raw transcript to a fast LLM (Groq/Llama-3) for grammar correction.
+- [ ] **Context-Awareness**: Feed the text *surrounding* the cursor into the LLM.
 
-## 6. Testing & Refinement
-- [x] **Audio Quality Verification**: High-quality asynchronous debug WAV recording implemented.
-- [x] **Latency Test**: Achieved **sub-500ms turnaround** via `dgConnection.finalize()` and optimized injection.
-- [x] **Language Accuracy**: Optimized for Mandarin Chinese via high-res audio streaming.
+### 4. Advanced Stability
+- [x] **Error Recovery**: Auto-reconnection and Heartbeat (KeepAlive) logic.
+- [ ] **Resource Management**: Implement automatic "sleep" for the VAD model when inactive.
+
+## Phase 3: The "Voice OS" Ecosystem
+- [ ] **Custom Vocabulary**: User-defined dictionary for technical terms/names.
+- [ ] **Voice Commands**: "Delete last sentence," "New paragraph," "Undo."
+- [ ] **Cross-Platform**: Bring the Phase 2 optimizations to macOS.

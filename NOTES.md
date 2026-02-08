@@ -47,8 +47,14 @@ This document captures the "Why" behind the "How." It archives specific technica
 - **Strategy**: 
     1. Save Clip -> 2. Write Text -> 3. Wait (50ms) -> 4. Paste -> 5. Wait (600ms) -> 6. Restore Clip.
 - **Critical Note**: The delays are mandatory. If you restore the clipboard too fast (e.g., <200ms), some applications (like VS Code or Word) will paste the *original* content instead of the transcript because they haven't finished reading the paste buffer yet.
+- **Queueing**: During rapid dictation, multiple transcripts may arrive while a "dance" is already in progress. Implemented an **Injection Queue** in the main process to serialize these operations and prevent dropped text.
 
 ## 4. UI & Focus Management
+
+### Caret Tracking & DPI Scaling
+- **Problem**: Native Windows coordinates (from UIA or Win32) are in physical pixels, while Electron uses Logical Pixels (DIPs).
+- **Fix**: Expose `screen.getPrimaryDisplay().scaleFactor` to the renderer and divide physical coordinates by this factor.
+- **Reliability**: Combined UI Automation (for modern apps) with `GetGUIThreadInfo` (for legacy apps) into a single PowerShell script for maximum compatibility.
 
 ### The Stealth Overlay
 - **Decision**: Use `focusable: false` and `showInactive()`.
