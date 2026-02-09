@@ -19,22 +19,25 @@ We have implemented a **Persistent PowerShell Sidecar** architecture to minimize
 4.  **Asynchronous Command Queueing**: Implemented a request queue to handle concurrent calls for "Caret Position" and "Text Context" without resource contention.
 5.  **DPI-Aware Coordinate Mapping**: Automatically translates physical screen pixels to Electron logical pixels (DIPs) using the system `scaleFactor`.
 
-## The Remaining Problem: UIA Inconsistency
-Despite the optimized transport layer, the Windows UI Automation (UIA) providers in third-party apps remain unreliable.
+## The Remaining Problem: UIA Inconsistency & Virtualization
+
+Despite the high-performance Rust bridge, the Windows UI Automation (UIA) providers in pro-level editors remain problematic.
 
 ### 1. Chromium/Electron Apps (VS Code, Chrome, Slack)
-- **Obstacle**: Chromium hides its accessibility tree by default. Even with "Drilling" logic (searching for `Document` control types), the `TextPattern` often returns empty strings or `NULL`.
-- **Status**: Caret tracking works (Blue Bubble), but text retrieval is inconsistent.
+- **Obstacle**: VS Code uses an "Accessibility Shield" (`native-edit-context`). It is an invisible textarea that captures input while the actual code is drawn on a canvas. 
+- **Positioning Issue**: Because the shield is invisible or off-screen, UIA returns `(0,0)` or stale coordinates. The "Blue Bubble" often jitters or appears at the top-left of the line rather than the blinking cursor.
+- **Status**: Improved via "Wake Up" flag, but still unstable for precise positioning.
 
-### 2. Modern Windows Apps (WinUI 3 / Windows 11 Notepad)
-- **Obstacle**: These apps use high-performance text controls that implement `TextPattern` in non-standard ways. 
-- **Status**: Basic `MoveEndpointByUnit` logic frequently fails to capture the correct range.
+### 2. High-Performance Editors (Sublime Text)
+- **Obstacle**: Sublime uses a custom OpenGL-style engine. It does not expose its internal text hierarchy to the OS at all. The only visible element is the main window (`PX_WINDOW_CLASS`).
+- **Positioning Issue**: UIA returns the bounding box of the **entire window**.
+- **Status**: Blocked. Requires a dedicated Sublime Plugin side-channel for pixel-perfect positioning.
 
 ## Proposed Paths for Resolution
 To bridge this final "Context Moat," we recommend:
-1.  **Direct COM Interop (Native Addon)**: Develop a Node.js native addon in C++ or Rust to bypass PowerShell entirely. This allows for direct memory access to UIA interfaces and more granular error handling.
-2.  **OS-Level Assistive Flag**: Researching methods to flag Nanotype as a "Screen Reader" to the Windows OS, which forces all applications (including Chrome/VS Code) to fully expose their text patterns.
-3.  **Application Side-Channels**: Developing small plugins for major IDEs (VS Code Extension) to provide context via a local WebSocket.
+1.  **Direct COM Interop (Completed)**: Migrated to a Native Rust Bridge for sub-5ms latency and robust Win32 interop.
+2.  **OS-Level Assistive Flag (Completed)**: Toggling `SPI_SETSCREENREADER` on bridge startup to force tree hydration.
+3.  **Application Side-Channels (Next Step)**: Developing small plugins for major IDEs (VS Code Extension, Sublime Plugin) to provide precise caret coordinates via a local WebSocket/IPC.
 
 ## Reproduction & Test Cases
 The following scenarios should be used to verify context-awareness stability. A "PASS" means the context text appears correctly in the terminal log.
@@ -56,13 +59,18 @@ The following scenarios should be used to verify context-awareness stability. A 
 
 ### Test Case 3: Chromium/Electron (VS Code)
 - **Steps**: Open VS Code, type `const x = `, place cursor at end.
-- **Expected**: `[Sidecar] Context Found: "...const x = "`.
-- **Status**: **FAIL** (Returns `NULL` unless accessibility mode is forced).
+- **Expected**: `[Bridge] Context Found: "...const x = "`.
+- **Status**: **PARTIAL** (Text retrieval works after "Wake Up," but positioning jitters due to Accessibility Shield).
 
 ### Test Case 4: Web Textarea (Chrome/Edge)
 - **Steps**: Open a browser, go to any site with a textarea, type "Search for ", place cursor at end.
-- **Expected**: `[Sidecar] Context Found: "...Search for "`.
-- **Status**: **FAIL** (Returns `NULL`).
+- **Expected**: `[Bridge] Context Found: "...Search for "`.
+- **Status**: **PASS** (Confirmed working after "Wake Up" and Rust bridge migration).
+
+### Test Case 6: High-Performance Editor (Sublime Text)
+- **Steps**: Open Sublime Text, click anywhere.
+- **Expected**: Bubble appears at the blinking caret.
+- **Status**: **FAIL** (Bubble appears at top-left of the window because Sublime hides internal UIA tree).
 
 ### Test Case 5: Large Document Performance
 - **Steps**: Open a 10,000-word document, place cursor in the middle.
