@@ -10,6 +10,15 @@ const smartStatus = document.getElementById('smart-status')!;
 const ghostText = document.getElementById('ghost-text')!;
 const orbContainer = document.getElementById('orb-container')!;
 const orbWrapper = document.getElementById('orb-wrapper')!;
+const settingsModal = document.getElementById('settings-modal')!;
+const btnSettings = document.getElementById('btn-settings')!;
+const btnSettingsSave = document.getElementById('settings-save')!;
+const btnSettingsCancel = document.getElementById('settings-cancel')!;
+
+const inputHotkey = document.getElementById('setting-hotkey') as HTMLInputElement;
+const inputGemini = document.getElementById('setting-gemini') as HTMLInputElement;
+const inputDgEn = document.getElementById('setting-dg-en') as HTMLInputElement;
+const inputDgZh = document.getElementById('setting-dg-zh') as HTMLInputElement;
 
 let vad: VAD;
 let deepgram: any;
@@ -28,6 +37,7 @@ let isRefining = false;
 let nextSequenceId = 0;
 let nextIdToInject = 0;
 let isSpeaking = false;
+let isSettingsOpen = false;
 const injectionMap = new Map<number, { text: string; turnaround: number }>();
 const pendingUtterances = new Map<number, string>(); // To track current UI state of all sentences
 
@@ -147,7 +157,9 @@ orbContainer.addEventListener('mouseenter', () => {
   (window as any).electronAPI.setIgnoreMouse(false);
 });
 orbContainer.addEventListener('mouseleave', () => {
-  (window as any).electronAPI.setIgnoreMouse(true);
+  if (!isSettingsOpen) {
+    (window as any).electronAPI.setIgnoreMouse(true);
+  }
 });
 
 const workletCode = `
@@ -182,6 +194,110 @@ async function init() {
   console.log('Initializing audio pipeline (System Rate + Resampling + Debug)...');
   pollCaret(); // Start tracking cursor position immediately
   try {
+    // Load Settings
+    let settings = await (window as any).electronAPI.getSettings();
+    currentModel = settings.deepgramModelEN;
+
+    btnSettings.onclick = (e) => {
+      e.stopPropagation();
+
+      isSettingsOpen = true;
+
+      (window as any).electronAPI.setIgnoreMouse(false); // Enable interaction
+
+      (window as any).electronAPI.setFocusable(true); // Allow typing
+
+      inputHotkey.value = settings.hotkey;
+
+      inputGemini.value = settings.geminiModel;
+
+      inputDgEn.value = settings.deepgramModelEN;
+
+      inputDgZh.value = settings.deepgramModelZH;
+
+      settingsModal.style.display = 'block';
+    };
+
+    btnSettingsCancel.onclick = () => {
+      settingsModal.style.display = 'none';
+
+      isSettingsOpen = false;
+
+      (window as any).electronAPI.setIgnoreMouse(true);
+
+      (window as any).electronAPI.setFocusable(false); // Restore stealth
+    };
+
+    btnSettingsSave.onclick = async () => {
+      const newSettings = {
+        hotkey: inputHotkey.value,
+
+        geminiModel: inputGemini.value,
+
+        deepgramModelEN: inputDgEn.value,
+
+        deepgramModelZH: inputDgZh.value,
+
+        restoreDelay: settings.restoreDelay, // Keep existing
+      };
+
+      await (window as any).electronAPI.updateSettings(newSettings);
+
+      settings = newSettings;
+
+      // Update local models immediately
+
+      currentModel =
+        currentLanguage === 'en-US' ? settings.deepgramModelEN : settings.deepgramModelZH;
+
+      settingsModal.style.display = 'none';
+
+      isSettingsOpen = false;
+
+      (window as any).electronAPI.setIgnoreMouse(true); // Return to click-through
+
+      (window as any).electronAPI.setFocusable(false); // Restore stealth
+
+      console.log('Settings updated and saved.');
+    };
+
+    // Standard JS-based dragging helper
+    const setupDraggable = (el: HTMLElement) => {
+      let shiftX = 0;
+      let shiftY = 0;
+
+      const onMouseMove = (e: MouseEvent) => {
+        el.style.left = `${e.clientX - shiftX}px`;
+        el.style.top = `${e.clientY - shiftY}px`;
+        el.style.bottom = 'auto';
+        el.style.right = 'auto';
+        el.style.transform = 'none';
+        el.style.margin = '0';
+      };
+
+      const onMouseUp = () => {
+        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mouseup', onMouseUp);
+        el.style.cursor = '';
+      };
+
+      el.addEventListener('mousedown', (e: MouseEvent) => {
+        if (['INPUT', 'BUTTON', 'SELECT'].includes((e.target as HTMLElement).tagName)) return;
+
+        const rect = el.getBoundingClientRect();
+        shiftX = e.clientX - rect.left;
+        shiftY = e.clientY - rect.top;
+
+        el.style.cursor = 'grabbing';
+        document.addEventListener('mousemove', onMouseMove);
+        document.addEventListener('mouseup', onMouseUp);
+        e.preventDefault();
+      });
+    };
+
+    setupDraggable(orbContainer);
+    setupDraggable(settingsModal);
+
     scaleFactor = await (window as any).electronAPI.getScaleFactor();
     console.log(`DPI Scale Factor: ${scaleFactor}`);
 
@@ -393,8 +509,8 @@ async function init() {
       setupDeepgram();
     };
 
-    btnEn.addEventListener('click', () => switchLanguage('en-US', 'nova-3'));
-    btnZh.addEventListener('click', () => switchLanguage('zh-CN', 'nova-2'));
+    btnEn.addEventListener('click', () => switchLanguage('en-US', settings.deepgramModelEN));
+    btnZh.addEventListener('click', () => switchLanguage('zh-CN', settings.deepgramModelZH));
     btnSmart.onmousedown = (e) => {
       e.stopPropagation();
       isSmartMode = !isSmartMode;

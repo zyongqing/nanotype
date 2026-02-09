@@ -14,6 +14,7 @@ import * as dotenv from 'dotenv';
 import { exec } from 'child_process';
 import * as fs from 'fs';
 import { getCaretPosition, getContext, injectTextDirect } from './windows-interop';
+import { loadSettings, saveSettings, Settings } from './config';
 import { GoogleGenAI } from '@google/genai';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 
@@ -44,6 +45,24 @@ if (process.env.GEMINI_API_KEY) {
     apiKey: process.env.GEMINI_API_KEY,
   });
 }
+
+// Settings and Hotkey state
+let currentSettings = loadSettings();
+
+function registerGlobalHotkey(mainWindow: BrowserWindow): void {
+  globalShortcut.unregisterAll();
+  const ret = globalShortcut.register(currentSettings.hotkey, () => {
+    console.log(`Global Hotkey Pressed: ${currentSettings.hotkey}`);
+    mainWindow.webContents.send('toggle-dictation');
+  });
+
+  if (!ret) {
+    console.error(`Registration failed for hotkey: ${currentSettings.hotkey}`);
+  } else {
+    console.log(`Hotkey registered: ${currentSettings.hotkey}`);
+  }
+}
+
 function createWindow(): void {
   const primaryDisplay = screen.getPrimaryDisplay();
   const { width, height } = primaryDisplay.bounds;
@@ -75,6 +94,13 @@ function createWindow(): void {
     mainWindow.setIgnoreMouseEvents(ignore, { forward: true });
   });
 
+  ipcMain.on('set-focusable', (_, focusable: boolean) => {
+    mainWindow.setFocusable(focusable);
+    if (focusable) {
+      mainWindow.focus();
+    }
+  });
+
   mainWindow.on('ready-to-show', () => {
     mainWindow.showInactive();
     if (is.dev) {
@@ -96,14 +122,7 @@ function createWindow(): void {
   }
 
   // Register Global Hotkey
-  const ret = globalShortcut.register('CommandOrControl+Space', () => {
-    console.log('Global Hotkey Pressed: Ctrl+Space');
-    mainWindow.webContents.send('toggle-dictation');
-  });
-
-  if (!ret) {
-    console.error('Registration failed for Ctrl+Space');
-  }
+  registerGlobalHotkey(mainWindow);
 }
 
 const gotTheLock = app.requestSingleInstanceLock();
@@ -138,6 +157,20 @@ if (!gotTheLock) {
 
     ipcMain.handle('get-scale-factor', () => {
       return screen.getPrimaryDisplay().scaleFactor;
+    });
+
+    ipcMain.handle('get-settings', () => currentSettings);
+
+    ipcMain.handle('update-settings', (_, newSettings: Settings) => {
+      currentSettings = newSettings;
+      saveSettings(currentSettings);
+
+      // Update Hotkey dynamically
+      const mainWindow = BrowserWindow.getAllWindows()[0];
+      if (mainWindow) {
+        registerGlobalHotkey(mainWindow);
+      }
+      return { success: true };
     });
 
     ipcMain.handle('refine-text', async (_, { text, context }) => {

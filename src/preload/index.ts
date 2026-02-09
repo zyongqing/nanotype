@@ -10,6 +10,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getContext: () => ipcRenderer.invoke('get-context'),
   getScaleFactor: () => ipcRenderer.invoke('get-scale-factor'),
   setIgnoreMouse: (ignore: boolean) => ipcRenderer.send('set-ignore-mouse', ignore),
+  setFocusable: (focusable: boolean) => ipcRenderer.send('set-focusable', focusable),
   refineText: (text: string, context: string | null) =>
     ipcRenderer.invoke('refine-text', { text, context }),
+  getSettings: () => ipcRenderer.invoke('get-settings'),
+  updateSettings: (settings: any) => ipcRenderer.invoke('update-settings', settings),
 });

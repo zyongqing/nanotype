@@ -98,3 +98,17 @@ This document captures the "Why" behind the "How." It archives specific technica
 ### The "Wake Up" Protocol
 - **Action**: Programmatically toggling the `SPI_SETSCREENREADER` system flag on bridge startup.
 - **Effect**: This forces Chromium/Electron apps (VS Code, Chrome) to hydrate their accessibility trees, solving the "Context Moat" where caret and context retrieval previously returned `null`.
+
+## 7. Persistent Settings & Draggable UI
+
+### Reactive Hotkeys
+- **Mechanism**: Implemented a JSON-based `Settings` manager. 
+- **Dynamic Registration**: On save, the app unregisters all global shortcuts and re-binds them using the new user-defined key combo, eliminating the need for a restart.
+
+### Hybrid Focus Management
+- **Problem**: A `focusable: false` window cannot receive keyboard input for settings fields.
+- **Fix**: Implemented a dynamic focus toggle. The window only becomes focusable when the Settings Modal is visible, returning to "Stealth Mode" immediately on close.
+
+### Independent Draggable Elements
+- **Pattern**: Standard shift-offset pattern using JS `mousemove` events.
+- **Reasoning**: Native `-webkit-app-region: drag` moves the entire Electron window. In a full-screen transparent overlay, independent positioning of UI elements requires overriding CSS centering and margins with explicit absolute pixel coordinates during the drag lifecycle.

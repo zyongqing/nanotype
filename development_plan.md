@@ -34,5 +34,5 @@
 - [ ] **Voice Commands**: Implement "Delete last word," "Undo," "New paragraph" via Command Mode (Modifier Key).
 
 ### 3. Polish & Packaging
-- [ ] **Settings Panel**: Allow users to customize hotkeys and model names via UI.
+- [x] **Settings Panel**: Allow users to customize hotkeys and model names via UI.
 - [ ] **Production Build**: Finalize code signing and Windows installer.

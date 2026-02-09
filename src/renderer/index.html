@@ -32,7 +32,6 @@
         align-items: center;
         justify-content: center;
         margin-bottom: 10px;
-        -webkit-app-region: drag;
       }
       .rainbow-ring {
         position: absolute;
@@ -165,11 +164,84 @@
         border: 1px solid rgba(255, 255, 255, 0.15);
         border-left: 4px solid #33aaff;
       }
+      .settings-btn {
+        position: absolute;
+        top: -20px;
+        right: -20px;
+        background: none;
+        border: none;
+        color: rgba(255, 255, 255, 0.4);
+        font-size: 16px;
+        cursor: pointer;
+        z-index: 10;
+        transition: color 0.2s;
+        padding: 10px;
+      }
+      .settings-btn:hover {
+        color: #fff;
+      }
+      #settings-modal {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        background: rgba(30, 33, 40, 0.95);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 12px;
+        padding: 20px;
+        width: 300px;
+        z-index: 100000;
+        backdrop-filter: blur(15px);
+        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);
+        display: none;
+        pointer-events: auto;
+      }
+      .settings-row input,
+      .settings-row select,
+      .settings-actions button {
+        -webkit-app-region: no-drag; /* Ensure inputs are still interactive */
+      }
+      .settings-row {
+        margin-bottom: 15px;
+      }
+      .settings-row label {
+        display: block;
+        font-size: 11px;
+        color: #888;
+        margin-bottom: 5px;
+      }
+      .settings-row input,
+      .settings-row select {
+        width: 100%;
+        background: rgba(0, 0, 0, 0.3);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        color: #eee;
+        padding: 6px;
+        border-radius: 4px;
+        font-size: 12px;
+      }
+      .settings-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+        margin-top: 20px;
+      }
+      .btn-save {
+        background: #007bff;
+        border: none;
+        padding: 6px 15px;
+        font-weight: bold;
+      }
+      .btn-cancel {
+        background: rgba(255, 255, 255, 0.1);
+        border: none;
+      }
     </style>
   </head>
   <body>
     <div id="ghost-text"></div>
     <div class="app-container" id="orb-container">
+      <button class="settings-btn" id="btn-settings" title="Settings">⚙</button>
       <div class="orb-wrapper" id="orb-wrapper">
         <div class="rainbow-ring"></div>
         <div id="status" class="indicator"></div>
@@ -182,6 +254,31 @@
       <div id="transcript">Waiting...</div>
       <div id="smart-status" style="font-size: 9px; margin-top: 4px; color: #888">Smart: OFF</div>
     </div>
+
+    <div id="settings-modal">
+      <h3 style="margin-top: 0; font-size: 16px">Settings</h3>
+      <div class="settings-row">
+        <label>Global Hotkey</label>
+        <input type="text" id="setting-hotkey" placeholder="e.g. CommandOrControl+Space" />
+      </div>
+      <div class="settings-row">
+        <label>Gemini Model</label>
+        <input type="text" id="setting-gemini" />
+      </div>
+      <div class="settings-row">
+        <label>Deepgram EN Model</label>
+        <input type="text" id="setting-dg-en" />
+      </div>
+      <div class="settings-row">
+        <label>Deepgram ZH Model</label>
+        <input type="text" id="setting-dg-zh" />
+      </div>
+      <div class="settings-actions">
+        <button class="btn-cancel" id="settings-cancel">Cancel</button>
+        <button class="btn-save" id="settings-save">Save</button>
+      </div>
+    </div>
+
     <script type="module" src="./index.ts"></script>
   </body>
 </html>
