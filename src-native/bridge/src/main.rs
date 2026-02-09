@@ -3,12 +3,12 @@ use std::io::{self, BufRead};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
-use windows::Win32::System::DataExchange::*;
-use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::*;
+use windows::Win32::System::Memory::*;
+use windows::Win32::System::DataExchange::*;
 use windows::Win32::UI::Accessibility::*;
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 #[derive(Deserialize)]
 #[serde(tag = "cmd")]
@@ -42,13 +42,11 @@ fn main() -> Result<()> {
     let stdin = io::stdin();
     for line in stdin.lock().lines() {
         let line = line.unwrap_or_default();
-        if line.is_empty() {
-            continue;
-        }
+        if line.is_empty() { continue; }
 
         match serde_json::from_str::<Command>(&line) {
             Ok(Command::Inject { text }) => {
-                if inject_text_paste_with_restore(&text) {
+                if inject_text_paste_pure(&text) {
                     send_response("ok", None);
                 } else {
                     send_response("error", None);
@@ -78,10 +76,7 @@ fn main() -> Result<()> {
 }
 
 fn send_response(status: &str, data: Option<serde_json::Value>) {
-    let resp = Response {
-        status: status.to_string(),
-        data,
-    };
+    let resp = Response { status: status.to_string(), data };
     println!("{}", serde_json::to_string(&resp).unwrap());
 }
 
@@ -95,12 +90,7 @@ fn get_focused_element(automation: &IUIAutomation) -> Option<IUIAutomationElemen
         if let Ok(class_name) = element.CurrentClassName() {
             let class_name_str = class_name.to_string();
             if class_name_str.contains("Chrome") || class_name_str.contains("Codelens") {
-                let condition = automation
-                    .CreatePropertyCondition(
-                        UIA_IsTextPatternAvailablePropertyId,
-                        &VARIANT::from(true),
-                    )
-                    .ok()?;
+                let condition = automation.CreatePropertyCondition(UIA_IsTextPatternAvailablePropertyId, &VARIANT::from(true)).ok()?;
                 if let Ok(child) = element.FindFirst(TreeScope_Descendants, &condition) {
                     element = child;
                 }
@@ -130,36 +120,20 @@ fn set_clipboard_text(text: &str) -> bool {
     }
 }
 
-fn get_clipboard_text() -> Option<String> {
+// Pure Atomic Paste Injection (No Restoration)
+fn inject_text_paste_pure(text: &str) -> bool {
     unsafe {
-        let h_data = GetClipboardData(CF_UNICODETEXT.0 as u32).ok()?;
-        let p_data = GlobalLock(HGLOBAL(h_data.0)) as *const u16;
-        if p_data.is_null() {
-            return None;
+        // Retry OpenClipboard up to 10 times to handle transient locks
+        let mut open = false;
+        for _ in 0..10 {
+            if OpenClipboard(None).is_ok() {
+                open = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        if !open { return false; }
 
-        let mut len = 0;
-        while *p_data.add(len) != 0 {
-            len += 1;
-        }
-        let slice = std::slice::from_raw_parts(p_data, len);
-        let result = String::from_utf16_lossy(slice);
-
-        let _ = GlobalUnlock(HGLOBAL(h_data.0));
-        Some(result)
-    }
-}
-
-fn inject_text_paste_with_restore(text: &str) -> bool {
-    unsafe {
-        if OpenClipboard(None).is_err() {
-            return false;
-        }
-
-        // 1. Backup existing text if any
-        let backup = get_clipboard_text();
-
-        // 2. Set new text
         let _ = EmptyClipboard();
         if !set_clipboard_text(text) {
             let _ = CloseClipboard();
@@ -167,90 +141,26 @@ fn inject_text_paste_with_restore(text: &str) -> bool {
         }
         let _ = CloseClipboard();
 
-        // 3. Send Ctrl+V
+        // Send Ctrl+V
         let inputs = [
-            INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wVk: VK_CONTROL,
-                        wScan: 0,
-                        dwFlags: KEYBD_EVENT_FLAGS(0),
-                        time: 0,
-                        dwExtraInfo: 0,
-                    },
-                },
-            },
-            INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wVk: VIRTUAL_KEY(0x56),
-                        wScan: 0,
-                        dwFlags: KEYBD_EVENT_FLAGS(0),
-                        time: 0,
-                        dwExtraInfo: 0,
-                    },
-                },
-            },
-            INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wVk: VIRTUAL_KEY(0x56),
-                        wScan: 0,
-                        dwFlags: KEYEVENTF_KEYUP,
-                        time: 0,
-                        dwExtraInfo: 0,
-                    },
-                },
-            },
-            INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wVk: VK_CONTROL,
-                        wScan: 0,
-                        dwFlags: KEYEVENTF_KEYUP,
-                        time: 0,
-                        dwExtraInfo: 0,
-                    },
-                },
-            },
+            INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_CONTROL, wScan: 0, dwFlags: KEYBD_EVENT_FLAGS(0), time: 0, dwExtraInfo: 0 } } },
+            INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0x56), wScan: 0, dwFlags: KEYBD_EVENT_FLAGS(0), time: 0, dwExtraInfo: 0 } } },
+            INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0x56), wScan: 0, dwFlags: KEYEVENTF_KEYUP, time: 0, dwExtraInfo: 0 } } },
+            INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_CONTROL, wScan: 0, dwFlags: KEYEVENTF_KEYUP, time: 0, dwExtraInfo: 0 } } },
         ];
         SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
-
-        // 4. Restore backup after a tiny delay
-        if let Some(old_text) = backup {
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(150));
-                if OpenClipboard(None).is_ok() {
-                    let _ = EmptyClipboard();
-                    set_clipboard_text(&old_text);
-                    let _ = CloseClipboard();
-                }
-            });
-        }
     }
     true
 }
 
 #[derive(Serialize)]
-struct CaretPos {
-    x: f64,
-    y: f64,
-    height: f64,
-}
+struct CaretPos { x: f64, y: f64, height: f64 }
 
 fn get_caret_uia() -> Option<CaretPos> {
     unsafe {
         let automation = get_automation()?;
         let element = get_focused_element(&automation)?;
-        let pattern: IUIAutomationTextPattern = element
-            .GetCurrentPattern(UIA_TextPatternId)
-            .ok()?
-            .cast()
-            .ok()?;
+        let pattern: IUIAutomationTextPattern = element.GetCurrentPattern(UIA_TextPatternId).ok()?.cast().ok()?;
         let selection = pattern.GetSelection().ok()?;
         if selection.Length().ok()? > 0 {
             let range = selection.GetElement(0).ok()?;
@@ -263,11 +173,7 @@ fn get_caret_uia() -> Option<CaretPos> {
                 if SafeArrayAccessData(sa_ptr, &mut p_data as *mut _ as *mut _).is_ok() {
                     let data = std::slice::from_raw_parts(p_data, count as usize);
                     if data[0] > 0.0 && data[1] > 0.0 {
-                        let pos = CaretPos {
-                            x: data[0],
-                            y: data[1],
-                            height: data[3],
-                        };
+                        let pos = CaretPos { x: data[0], y: data[1], height: data[3] };
                         let _ = SafeArrayUnaccessData(sa_ptr);
                         let _ = SafeArrayDestroy(sa_ptr);
                         return Some(pos);
@@ -284,17 +190,12 @@ fn get_context_uia() -> Option<String> {
     unsafe {
         let automation = get_automation()?;
         let element = get_focused_element(&automation)?;
-        let pattern: IUIAutomationTextPattern = element
-            .GetCurrentPattern(UIA_TextPatternId)
-            .ok()?
-            .cast()
-            .ok()?;
+        let pattern: IUIAutomationTextPattern = element.GetCurrentPattern(UIA_TextPatternId).ok()?.cast().ok()?;
         let selection = pattern.GetSelection().ok()?;
         if selection.Length().ok()? > 0 {
             let range = selection.GetElement(0).ok()?;
             let clone = range.Clone().ok()?;
-            let _ =
-                clone.MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Character, -500);
+            let _ = clone.MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Character, -500);
             return Some(clone.GetText(-1).ok()?.to_string());
         }
         None

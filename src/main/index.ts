@@ -203,63 +203,97 @@ if (!gotTheLock) {
     });
 
     const injectionQueue: string[] = [];
+
     let isProcessingQueue = false;
 
+    let sessionOriginalClipboard: string | null = null;
+
+    let restoreTimeout: any = null;
+
     const processQueue = async () => {
-      if (isProcessingQueue || injectionQueue.length === 0) return;
+      if (isProcessingQueue) return;
+
       isProcessingQueue = true;
 
-      const text = injectionQueue.shift()!;
-      const startTime = Date.now();
+      if (restoreTimeout) clearTimeout(restoreTimeout);
 
-      // Step 1: Try Direct UIA Injection
-      console.log(`[Main] Attempting Direct UIA Injection for: "${text}"`);
-      const directResult = await injectTextDirect(text);
+      // Capture original clipboard ONLY at the start of a session
 
-      if (directResult === 'OK') {
-        const duration = Date.now() - startTime;
+      if (sessionOriginalClipboard === null) {
+        sessionOriginalClipboard = clipboard.readText();
 
-        console.log(`[Main] Direct Injection SUCCESS (${duration}ms).`);
-
-        // Atomic Paste is fast; 20ms safety buffer is enough
-
-        setTimeout(() => {
-          isProcessingQueue = false;
-
-          processQueue();
-        }, 20);
-
-        return;
+        console.log('[Main] Session started. Captured original clipboard.');
       }
 
-      console.log('[Main] Direct Injection failed/unsupported. Falling back to Clipboard Dance.');
+      while (injectionQueue.length > 0) {
+        const text = injectionQueue.shift()!;
 
-      // Step 2: Fallback to Clipboard Dance
-      const oldText = clipboard.readText();
-      clipboard.writeText(text);
+        const startTime = Date.now();
 
-      // Give the OS a tiny moment to register the clipboard change
-      setTimeout(() => {
-        const command = `powershell -Command "(New-Object -ComObject WScript.Shell).SendKeys('^v')"`;
+        // Step 1: Try Direct UIA Injection
 
-        exec(command, (error) => {
-          if (error) {
-            console.error(`[Main] Injection Error: ${error}`);
-          }
+        console.log(`[Main] Attempting Direct UIA Injection for: "${text}"`);
 
-          // Wait before restoring clipboard and continuing to next item
-          setTimeout(() => {
-            clipboard.writeText(oldText);
-            const duration = Date.now() - startTime;
-            console.log(
-              `[Main] Injection cycle took ${duration}ms. Queue remaining: ${injectionQueue.length}`
-            );
+        const directResult = await injectTextDirect(text);
 
-            isProcessingQueue = false;
-            processQueue(); // Process next item in queue
-          }, 600);
+        if (directResult === 'OK') {
+          console.log(`[Main] Direct Injection SUCCESS (${Date.now() - startTime}ms).`);
+
+          // Tiny pacing delay
+
+          await new Promise((resolve) => setTimeout(resolve, 20));
+
+          continue;
+        }
+
+        console.log('[Main] Direct Injection failed. Falling back to Clipboard Dance.');
+
+        // Step 2: Fallback to Clipboard Dance
+
+        const oldText = clipboard.readText();
+
+        clipboard.writeText(text);
+
+        // Wait for clipboard to settle
+
+        await new Promise((resolve) => setTimeout(resolve, 50));
+
+        // Send Paste Command
+
+        await new Promise<void>((resolve) => {
+          const command = `powershell -Command "(New-Object -ComObject WScript.Shell).SendKeys('^v')"`;
+
+          exec(command, (error) => {
+            if (error) console.error(`[Main] Injection Error: ${error}`);
+
+            // Mandatory wait for target app to finish pasting before we restore or move on
+
+            setTimeout(() => {
+              clipboard.writeText(oldText);
+
+              resolve();
+            }, 600);
+          });
         });
-      }, 50);
+      }
+
+      // Schedule restoration of the original session clipboard
+
+      if (sessionOriginalClipboard !== null) {
+        if (restoreTimeout) clearTimeout(restoreTimeout);
+
+        restoreTimeout = setTimeout(() => {
+          if (injectionQueue.length === 0 && sessionOriginalClipboard !== null) {
+            console.log('[Main] Session finished. Restoring original clipboard.');
+
+            clipboard.writeText(sessionOriginalClipboard);
+
+            sessionOriginalClipboard = null;
+          }
+        }, 800);
+      }
+
+      isProcessingQueue = false;
     };
 
     ipcMain.handle('inject-text', async (_, text: string) => {
