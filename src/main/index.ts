@@ -13,7 +13,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils';
 import * as dotenv from 'dotenv';
 import { exec } from 'child_process';
 import * as fs from 'fs';
-import { getCaretPosition, getContext } from './windows-interop';
+import { getCaretPosition, getContext, injectTextDirect } from './windows-interop';
 import { GoogleGenAI } from '@google/genai';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 
@@ -211,6 +211,30 @@ if (!gotTheLock) {
 
       const text = injectionQueue.shift()!;
       const startTime = Date.now();
+
+      // Step 1: Try Direct UIA Injection
+      console.log(`[Main] Attempting Direct UIA Injection for: "${text}"`);
+      const directResult = await injectTextDirect(text);
+
+      if (directResult === 'OK') {
+        const duration = Date.now() - startTime;
+
+        console.log(`[Main] Direct Injection SUCCESS (${duration}ms).`);
+
+        // Atomic Paste is fast; 20ms safety buffer is enough
+
+        setTimeout(() => {
+          isProcessingQueue = false;
+
+          processQueue();
+        }, 20);
+
+        return;
+      }
+
+      console.log('[Main] Direct Injection failed/unsupported. Falling back to Clipboard Dance.');
+
+      // Step 2: Fallback to Clipboard Dance
       const oldText = clipboard.readText();
       clipboard.writeText(text);
 

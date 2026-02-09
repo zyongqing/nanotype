@@ -121,3 +121,7 @@ dist/
 
 # Temp files
 logs/
+
+# Rust
+**/target/
+src-native/bridge/Cargo.lock

@@ -147,23 +147,23 @@
         position: absolute;
         top: 0;
         left: 0;
-        background: rgba(60, 64, 72, 0.9); /* Slightly lighter background */
-        color: #ffffff; /* Brighter text for contrast */
+        background: rgba(45, 49, 57, 0.95); /* Slightly darker for better readability */
+        color: #ffffff;
         font-style: italic;
-        padding: 6px 14px;
-        border-radius: 6px;
+        padding: 8px 16px;
+        border-radius: 8px;
         font-size: 15px;
         pointer-events: none;
         white-space: nowrap;
         opacity: 0;
-        transition: opacity 0.3s ease;
+        visibility: hidden; /* Prevent jitter by keeping it hidden until positioned */
+        transition: opacity 0.2s ease;
         z-index: 99999;
-        display: block; /* Always block, use opacity to hide */
-        transform: translate(10px, -120%);
-        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
-        backdrop-filter: blur(6px);
-        border: 1px solid rgba(255, 255, 255, 0.2);
-        border-left: 3px solid #33aaff; /* Brighter, vibrant Cyber Blue */
+        display: block;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+        backdrop-filter: blur(8px);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        border-left: 4px solid #33aaff;
       }
     </style>
   </head>

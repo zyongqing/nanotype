@@ -31,6 +31,15 @@ let isSpeaking = false;
 const injectionMap = new Map<number, { text: string; turnaround: number }>();
 const pendingUtterances = new Map<number, string>(); // To track current UI state of all sentences
 
+const repositionGhostText = (pos: { x: number; y: number; height: number }) => {
+  if (!pos || pos.x <= 0 || pos.y <= 0) return;
+  // Calculate vertical offset based on element height
+  const height = ghostText.offsetHeight || 38;
+  ghostText.style.left = `${pos.x + 10}px`; // Small horizontal offset
+  ghostText.style.top = `${pos.y - height - 5}px`; // Place exactly above the caret line
+  ghostText.style.visibility = 'visible';
+};
+
 // Track caret position (Recursive Timeout is safer for slow shell calls)
 let pollTimeout: any = null;
 const pollCaret = async () => {
@@ -43,12 +52,11 @@ const pollCaret = async () => {
     const pos = await (window as any).electronAPI.getCaretPosition();
     // Safety check for Infinity/NaN
     if (pos && isFinite(pos.x) && isFinite(pos.y)) {
-      if (!lastCaretPos) console.log('Caret Found:', pos);
+      if (!lastCaretPos) console.log(`Caret Found: ${pos.x}, ${pos.y} (Scale: ${scaleFactor})`);
       lastCaretPos = pos;
       // Update Ghost Text position in real-time if it is visible
       if (parseFloat(ghostText.style.opacity) > 0) {
-        ghostText.style.left = `${pos.x / scaleFactor}px`;
-        ghostText.style.top = `${pos.y / scaleFactor}px`;
+        repositionGhostText(pos);
       }
     }
   } catch (__e) {
@@ -90,26 +98,31 @@ const processInjectionSequence = async () => {
   updateGhostTextUI();
 };
 
-const showGhostText = (text: string) => {
+const showGhostText = async (text: string) => {
   if (ghostTextTimeout) clearTimeout(ghostTextTimeout);
 
-  ghostText.style.opacity = '1';
+  // 1. Content update
   ghostText.innerText = text;
 
-  if (lastCaretPos) {
-    ghostText.style.left = `${lastCaretPos.x / scaleFactor}px`;
-    ghostText.style.top = `${lastCaretPos.y / scaleFactor}px`;
-  }
-
-  (window as any).electronAPI.getCaretPosition().then((pos: any) => {
+  // 2. Refresh position IMMEDIATELY to avoid jump
+  try {
+    const pos = await (window as any).electronAPI.getCaretPosition();
     if (pos && pos.x > 0 && pos.y > 0) {
       lastCaretPos = pos;
-      if (parseFloat(ghostText.style.opacity) > 0) {
-        ghostText.style.left = `${pos.x / scaleFactor}px`;
-        ghostText.style.top = `${pos.y / scaleFactor}px`;
-      }
+      // Disable transition for the "jump" to current caret
+      ghostText.style.transition = 'none';
+      repositionGhostText(pos);
+      // Re-enable transition for smooth following
+      setTimeout(() => (ghostText.style.transition = 'opacity 0.2s ease'), 10);
+    } else if (lastCaretPos) {
+      repositionGhostText(lastCaretPos);
     }
-  });
+  } catch (e) {
+    if (lastCaretPos) repositionGhostText(lastCaretPos);
+  }
+
+  // 3. Fade in
+  ghostText.style.opacity = '1';
 };
 
 const hideGhostText = (delay = 0) => {
@@ -121,7 +134,10 @@ const hideGhostText = (delay = 0) => {
     ghostText.style.opacity = '0';
     // Clear text after fade out
     setTimeout(() => {
-      if (parseFloat(ghostText.style.opacity) === 0) ghostText.innerText = '';
+      if (parseFloat(ghostText.style.opacity) === 0) {
+        ghostText.innerText = '';
+        ghostText.style.visibility = 'hidden';
+      }
     }, 300);
   }, delay);
 };

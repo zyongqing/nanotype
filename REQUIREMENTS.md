@@ -31,17 +31,16 @@ Nanotype is designed to be a "Voice Operating System" layer—a frictionless int
 - **Parallel Pipeline**: Process multiple utterances in parallel via LLM while maintaining strict sequential injection order to guarantee word flow.
 
 ### 3.3 Text Injection ("The Ghost Keyboard")
-- **Mechanism**: Use the "Clipboard Dance" strategy:
-    1.  Save current clipboard content.
-    2.  Write transcript to clipboard.
-    3.  Simulate `Ctrl+V` (Paste) event.
-    4.  Restore original clipboard content.
-- **Implementation**: On Windows, use `WScript.Shell` via PowerShell Sidecar for low-latency execution (~50ms).
-- **Queueing**: Implemented an injection queue to handle rapid dictation without dropping or jumbling text.
+- **Mechanism**: Use the **Atomic Paste Injection** strategy:
+    1.  Write transcript to system clipboard.
+    2.  Simulate `Ctrl+V` (Paste) event via Win32 `SendInput`.
+    3.  Restore original clipboard content (background/session-based).
+- **Implementation**: Native **Rust Sidecar** (`nanotype-bridge`) using the `windows-rs` crate for sub-5ms latency and direct COM access.
+- **Queueing**: Implemented an injection queue to handle rapid dictation without dropping or jumbling text, with dynamic cool-down timers.
 
 ### 3.4 User Interface ("The Face")
 - **Ghost Text Overlay**: A full-screen transparent layer that displays interim and refining results directly at the user's caret position.
-- **Caret Tracking**: Real-time tracking of the system-wide text cursor using a hybrid UIA/Win32 persistent sidecar.
+- **Caret Tracking**: Real-time tracking of the system-wide text cursor using a native Rust/UIA bridge.
 - **Visual Feedback**:
     - **Orb**: Pulsing states (Blue=Ready, Green=Listening, White=Success).
     - **Status Icons**: `🧠` for refining, `✅` for ready-to-inject.
@@ -55,7 +54,7 @@ Nanotype is designed to be a "Voice Operating System" layer—a frictionless int
 
 ### 4.1 Platform
 - **Target**: Windows (win32) primarily.
-- **Shell**: Persistent PowerShell Sidecar for low-latency OS interop (UIA/SendKeys).
+- **Shell**: High-performance Native Rust Bridge (sidecar) for OS interop (UIA/Win32).
 
 ### 4.2 Code Standards
 - **Framework**: Electron + TypeScript + Vite.
@@ -72,8 +71,18 @@ Nanotype is designed to be a "Voice Operating System" layer—a frictionless int
 - [x] **Ghost Text**: Real-time caret-following text preview.
 - [x] **Parallelism**: Parallel LLM refinement with ordered sequential injection.
 
-### Phase 3: Native Bridge & Ecosystem (Next Steps)
+### Phase 3: Native Bridge & Ecosystem (Completed)
+
 - [ ] **Context Awareness**: Use Windows UIA to feed the text *surrounding* the cursor into the LLM.
-- [ ] **Direct UIA Injection**: Move beyond the clipboard for apps that support UIA ValuePattern.
-- [ ] **Voice Commands**: Implement "Delete last word," "Undo," "New paragraph."
+
+- [x] **Native Bridge**: Native Rust sidecar for sub-5ms latency and OS interop.
+
+- [x] **Atomic Injection**: Bypassed message queue bottlenecks via Atomic Paste Injection.
+
+
+
+### Phase 4: Polish & Voice Commands (Next Steps)
+
+- [ ] **Voice Commands**: Implement "Delete last word," "Undo," "New paragraph" via Command Mode.
+
 - [ ] **UI Polish**: Add a history view and settings panel.

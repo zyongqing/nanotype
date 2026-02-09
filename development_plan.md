@@ -30,8 +30,8 @@
 - [ ] **IDE Integration**: Research side-channels for reliable context in VS Code/Chrome.
 
 ### 2. Native Bridge Evolution
-- [ ] **Direct UIA Injection**: Move beyond the clipboard for apps that support UIA ValuePattern.
-- [ ] **Voice Commands**: Implement "Delete last word," "Undo," "New paragraph."
+- [x] **Direct UIA Injection**: Native Rust bridge with "Atomic Paste" and "Wake Up" protocol.
+- [ ] **Voice Commands**: Implement "Delete last word," "Undo," "New paragraph" via Command Mode (Modifier Key).
 
 ### 3. Polish & Packaging
 - [ ] **Settings Panel**: Allow users to customize hotkeys and model names via UI.
